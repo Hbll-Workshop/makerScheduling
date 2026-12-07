@@ -42,9 +42,8 @@ foot of each step move along, and a step gets a check mark once it's done.
    staffing by hour, then choose **Use this schedule**. Shifts show as a **Timeline** (hours
    across the top, one bar per shift in that person's colour) or as a **Table** of people by day. Under **Advanced**, the original mode keeps
    every schedule above a minimum score, with **Find achievable score** to pick that minimum.
-4. **Off-desk** — paint off-desk hours onto each person's week around the chosen desk schedule,
-   the same way as availability. It lists everyone still below their weekly target and how many
-   hours they want. See [Off-desk hours](#off-desk-hours).
+4. **Edit** — change the chosen schedule by hand, painting each person's week the same way as
+   availability: desk hours, off-desk hours, or erase. See [Editing the schedule](#editing-the-schedule).
 5. **Schedule** — the saved weekly schedule, off-desk hours included, and **Download CSV** (a week
    grid with one row per person and a column per weekday, or a shift list with one row per shift).
 
@@ -54,7 +53,7 @@ Normal or High, which are multiples of the rule's default weight; **Show exact w
 the numbers).
 
 **The routine** is therefore: Employees (who's in, their availability) → Coverage → Generate →
-Use this schedule → Off-desk → Download CSV. Come back when the team or the hours change.
+Use this schedule → Edit → Download CSV. Come back when the team or the hours change.
 
 Everything autosaves in the browser (`localStorage`), including the saved schedule. **Undo** and
 **Redo** sit in the top bar (Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z); a paint stroke undoes in one step.
@@ -133,36 +132,51 @@ Cloudflare dashboard:
 Each browser keeps its own autosave (`localStorage`), so two computers using the hosted site
 don't share data. Move a project across with **Save backup file** / **Open backup file**.
 
-## Off-desk hours
+## Editing the schedule
 
 There are two kinds of shift. **Desk** shifts are what Generate builds to meet coverage.
-**Off-desk** shifts are paid hours away from the desk, added by hand on the **Off-desk** step. They
-never count toward coverage.
+**Off-desk** shifts are paid hours away from the desk; they never count toward coverage. The
+**Edit** step changes both by hand. (It used to be called Off-desk; old `#/off-desk` links open it.)
 
-The step's **Still want hours** card lists everyone whose desk and off-desk hours together are
-below their weekly target, and how many hours they still want; **Paint hours** opens that person
-in the painter. **Paint off-desk hours** works like the Availability tab: choose someone, pick the
-**Off-desk** or **Erase** brush, then click or drag across their week. Off-desk hours go only in
-hours Coverage marks as needing someone. Their desk shifts show in their colour, hours they're
-unavailable are solid grey, and hours needing no coverage are faintly hatched; none of these can be
-painted (an off-desk hour entered before this rule can still be erased). Free hours they
-marked not preferred are striped. Painted hours that touch join into one shift, and a whole stroke
-undoes in one step.
+**Edit the schedule** works like the Availability tab: choose someone, pick a brush, then click or
+drag across their week. A whole stroke undoes in one step, and hours that touch join into one shift.
 
-**Erase** also takes desk hours away. Any hour that leaves the desk short of what Coverage asks for
-is listed below the grid, with up to three people who could take it and an **Assign** button. A
-suggestion is someone on the team who is available and not already working then, within their
-weekly maximum and the daily-hours limit. People still below their weekly target come first, then
-those who marked all of those hours preferred, then whoever can cover the most of the stretch.
-Whoever was just erased from those hours isn't suggested back into them. Uncovered hours give the
-Off-desk step a warning mark and a warning on the Schedule page. Once desk shifts are changed by
-hand, the Schedule page says so in place of the solver's score.
+- **Desk** adds desk hours, only where the desk is still short of what Coverage asks for: those
+  free hours say **Needed**. Hours already fully staffed, needing nobody, or when the person is
+  unavailable can't be painted, so nobody is ever over-staffed. To move desk hours from one person
+  to another, erase them from the first, then paint them onto the second. Painting over someone's
+  own off-desk hours turns them into desk hours.
+- **Off-desk** adds off-desk hours, only in hours Coverage marks as needing someone and clear of
+  desk shifts and unavailable hours.
+- **Erase** takes away desk or off-desk hours. (An off-desk hour entered outside coverage before
+  that rule can still be erased.) If erasing a desk hour leaves the desk short while someone else
+  is working off desk then, their off-desk hour moves to the desk to cover it, so their total is
+  unchanged. If several people are off desk then, whoever marked the hour preferred goes first. A
+  note below the grid lists what moved.
+
+The grid shows the person's desk shifts in their colour, off-desk hours as an outlined tint, free
+hours in blue (striped orange if not preferred), unavailable hours in solid grey, and hours needing
+no coverage faintly hatched. The line above it adds up their desk and off-desk hours against their
+target, and warns if they're over their weekly maximum.
+
+Any hour left with fewer people at the desk than Coverage asks for is listed below the grid, with
+up to three people who could take it and an **Assign** button. A suggestion is someone on the team
+who is available and not already working then, within their weekly maximum and the daily-hours
+limit. People still below their weekly target come first, then those who marked all of those hours
+preferred, then whoever can cover the most of the stretch. Whoever was just erased from those hours
+isn't suggested back into them. Uncovered hours give the Edit step a warning mark and a warning on
+the Schedule page. Once desk shifts are changed by hand, the Schedule page says so in place of the
+solver's score.
 
 **Undo desk changes** (in the painter's toolbar, on the uncovered-hours warning, and on the
 Schedule page) puts every desk shift back as generated, in one step. Off-desk hours painted into
 hours that had been erased are removed, since they'd now overlap a desk shift; the button's tooltip
-says how many. Undo/Redo in the top bar still step back through changes one at a time. **Everyone's off-desk hours** lists each person's shifts, with × to remove
-one and **Clear all**. The step gets its check mark once nobody is below target.
+says how many. Undo/Redo in the top bar still step back through changes one at a time.
+
+**Still want hours** lists everyone whose desk and off-desk hours together are below their weekly
+target, with **Edit their week** to open them in the painter. **Everyone's hours** lists each
+person's desk hours and off-desk shifts, with × to remove an off-desk shift and **Clear all
+off-desk**. The step gets its check mark once nobody is below target and no desk hours are uncovered.
 
 Choosing a different schedule keeps the off-desk hours already entered, except any the new desk
 shifts overlap. Off-desk shifts show dotted and hatched in the calendar and are marked in both CSVs

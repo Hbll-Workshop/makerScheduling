@@ -6,7 +6,7 @@ import { blockOf, canRestoreDeskShifts, coverageGaps, removeSavedSchedule, resto
 import type { Route } from '../routes'
 import { scheduleFileName, shiftListCsv, weekGridCsv } from '../scheduleCsv'
 import { colorSlots } from '../people'
-import { RestoreDeskButton } from './OffDeskPage'
+import { RestoreDeskButton } from './EditPage'
 import { ScheduleShifts } from './ScheduleShifts'
 import { Callout } from './ui/Callout'
 import { Card } from './ui/Card'
@@ -55,7 +55,7 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
         <Callout
           tone="warning"
           title="Some desk hours aren't covered"
-          actions={<button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'off-desk' })}>Fix on Off-desk</button>}
+          actions={<button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'edit' })}>Fix on Edit</button>}
         >
           <p className="hint">
             {gaps.map((g) => `${DAY_NAMES[g.day]} ${fmtHourRange(g.startHour, g.endHour)}`).join(', ')} {gaps.length === 1 ? 'has' : 'have'} fewer
@@ -86,7 +86,7 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
         <div className="row">
           <span className="hint">Want a different one?</span>
           <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'generate' })}>Generate again</button>
-          <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'off-desk' })}>Edit off-desk hours</button>
+          <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'edit' })}>Edit schedule</button>
           {canRestoreDeskShifts(saved) && <RestoreDeskButton saved={saved} onRestore={() => update(restoreDeskShifts)} />}
           <span className="spacer" />
           <button type="button" className="btn btn--ghost btn--sm btn--danger" onClick={() => setRemoving(true)}>

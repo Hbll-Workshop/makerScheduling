@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  savedRows,
   addOffDeskShift,
   assignDesk,
+  offDeskMovedToDesk,
+  deskPaintBlock,
+  paintDesk,
   canRestoreDeskShifts,
   offDeskLostOnRestore,
   restoreDeskShifts,
@@ -55,7 +59,7 @@ describe('off-desk hours on the saved schedule', () => {
     p = saveSchedule({ ...p, minCoverage }, p, schedule())
     // Targets: ana 8, ben 8, cleo 6.
     expect(stillWantingHours(p.saved!).map((r) => [r.employeeId, r.wants])).toEqual([['ana', 4], ['ben', 4], ['cleo', 6]])
-    expect(stepStates(p, false)['off-desk']).toBe('todo')
+    expect(stepStates(p, false)['edit']).toBe('todo')
 
     p = addOffDeskShift(p, { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 9, endHour: 13 })
     expect(stillWantingHours(p.saved!).map((r) => r.employeeId)).toEqual(['ben', 'cleo'])
@@ -63,7 +67,7 @@ describe('off-desk hours on the saved schedule', () => {
     p = addOffDeskShift(p, { employeeId: 'cleo', employeeName: 'Cleo', day: 1, startHour: 10, endHour: 15 })
     p = addOffDeskShift(p, { employeeId: 'cleo', employeeName: 'Cleo', day: 0, startHour: 9, endHour: 10 })
     expect(stillWantingHours(p.saved!)).toEqual([])
-    expect(stepStates(p, false)['off-desk']).toBe('done')
+    expect(stepStates(p, false)['edit']).toBe('done')
   })
 
   it('paints hours on and off, joining touching hours into one shift and skipping desk hours', () => {
@@ -165,7 +169,7 @@ describe('erasing desk hours and filling the gap', () => {
   it('has no gaps while the desk matches coverage', () => {
     const p = covered()
     expect(coverageGaps(p, p.saved!)).toEqual([])
-    expect(stepStates(p, false)['off-desk']).not.toBe('attention')
+    expect(stepStates(p, false)['edit']).not.toBe('attention')
   })
 
   it('erasing desk hours opens a gap and marks the schedule edited', () => {
@@ -173,7 +177,7 @@ describe('erasing desk hours and filling the gap', () => {
     expect(p.saved!.shifts.some((s) => s.employeeId === 'ben')).toBe(false)
     expect(p.saved!.edited).toBe(true)
     expect(coverageGaps(p, p.saved!)).toEqual([{ day: 0, startHour: 12, endHour: 15, short: 1 }])
-    expect(stepStates(p, false)['off-desk']).toBe('attention')
+    expect(stepStates(p, false)['edit']).toBe('attention')
     expect(normaliseProject(JSON.parse(JSON.stringify(p)))!.saved!.edited).toBe(true)
   })
 
@@ -222,6 +226,62 @@ describe('erasing desk hours and filling the gap', () => {
     expect(back.saved!.offDesk).toEqual([{ employeeId: 'cleo', employeeName: 'Cleo', day: 1, startHour: 10, endHour: 12 }])
     expect(canRestoreDeskShifts(back.saved!)).toBe(false)
     expect(restoreDeskShifts(original)).toBe(original)
+  })
+
+  it('paints desk hours only where the desk is short, and never over-staffs', () => {
+    const full = covered()
+    // Every Mon/Tue hour already has its one person, so nothing can be painted.
+    expect(paintDesk(full, 'cleo', hours(0, 9, 12))).toBe(full)
+    expect(deskPaintBlock(full, full.saved!, 'cleo', slotIndex(0, 9))).toMatch(/already has the person it needs/)
+    expect(deskPaintBlock(full, full.saved!, 'cleo', slotIndex(2, 9))).toBe('no coverage needed')
+
+    // Take Ben off Mon 12–3; Cleo is available Mon until 1pm only, so she can take 12–1.
+    let p = eraseDeskHours(full, 'ben', hours(0, 12, 15))
+    expect(deskPaintBlock(p, p.saved!, 'cleo', slotIndex(0, 13))).toBe('unavailable')
+    p = paintDesk(p, 'cleo', hours(0, 11, 15))
+    expect(p.saved!.shifts.filter((s) => s.employeeId === 'cleo' && s.day === 0)).toEqual([
+      { employeeId: 'cleo', employeeName: 'Cleo', day: 0, startHour: 12, endHour: 13 },
+    ])
+    expect(coverageGaps(p, p.saved!)).toEqual([{ day: 0, startHour: 13, endHour: 15, short: 1 }])
+
+    // Ben's own off-desk hours turn into desk hours when painted with the desk brush.
+    p = paintOffDesk(p, 'ben', hours(0, 13, 15), true)
+    p = paintDesk(p, 'ben', hours(0, 13, 15))
+    expect(p.saved!.offDesk.filter((s) => s.employeeId === 'ben')).toEqual([])
+    expect(coverageGaps(p, p.saved!)).toEqual([])
+
+    // And it all undoes back to the generated shifts.
+    expect(restoreDeskShifts(p).saved!.shifts).toEqual(full.saved!.shifts)
+  })
+
+  it('moves someone off desk onto the desk to cover an erased hour, keeping their total', () => {
+    let p = covered()
+    p = paintOffDesk(p, 'cleo', hours(0, 12, 13), true) // Cleo is off desk Mon 12–1
+    const before = p.saved!
+    p = eraseDeskHours(p, 'ben', hours(0, 12, 15))
+    expect(p.saved!.offDesk.filter((s) => s.employeeId === 'cleo')).toEqual([])
+    expect(p.saved!.shifts.filter((s) => s.employeeId === 'cleo' && s.day === 0)).toEqual([
+      { employeeId: 'cleo', employeeName: 'Cleo', day: 0, startHour: 12, endHour: 13 },
+    ])
+    expect(savedRows(p.saved!).find((r) => r.employeeId === 'cleo')!.hours).toBe(savedRows(before).find((r) => r.employeeId === 'cleo')!.hours)
+    expect(coverageGaps(p, p.saved!)).toEqual([{ day: 0, startHour: 13, endHour: 15, short: 1 }])
+    expect(offDeskMovedToDesk(before, p.saved!)).toEqual([{ employeeId: 'cleo', employeeName: 'Cleo', day: 0, startHour: 12, endHour: 13 }])
+  })
+
+  it('picks whoever prefers the hour when several are off desk, and moves nobody when the desk is still covered', () => {
+    let p = covered()
+    // Ana prefers Mon 12pm, Cleo marked it not preferred; both are off desk then.
+    p = paintOffDesk(p, 'ana', hours(0, 12, 13), true)
+    p = paintOffDesk(p, 'cleo', hours(0, 12, 13), true)
+    const moved = eraseDeskHours(p, 'ben', hours(0, 12, 13))
+    expect(offDeskMovedToDesk(p.saved!, moved.saved!).map((s) => s.employeeId)).toEqual(['ana'])
+    expect(moved.saved!.offDesk.filter((s) => s.day === 0).map((s) => s.employeeId)).toEqual(['cleo'])
+
+    // If the erased hour no longer needs anyone (Coverage changed since), nobody is moved.
+    const notNeeded = { ...p, minCoverage: p.minCoverage.map((n, slot) => (slot === slotIndex(0, 12) ? 0 : n)) }
+    const after = eraseDeskHours(notNeeded, 'ben', hours(0, 12, 13))
+    expect(offDeskMovedToDesk(notNeeded.saved!, after.saved!)).toEqual([])
+    expect(after.saved!.offDesk.filter((s) => s.day === 0).map((s) => s.employeeId)).toEqual(['ana', 'cleo'])
   })
 
   it('never suggests someone already working those hours or over their weekly maximum', () => {

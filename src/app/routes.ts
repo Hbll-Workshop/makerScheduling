@@ -14,7 +14,7 @@ export type Route =
   | { page: 'employee'; id: string; tab: EmployeeTab }
   | { page: 'coverage' }
   | { page: 'generate' }
-  | { page: 'off-desk' }
+  | { page: 'edit' }
   | { page: 'schedule' }
   | { page: 'settings'; tab: SettingsTab }
 
@@ -32,9 +32,12 @@ export function parseRoute(hash: string): Route {
       return { page: 'employees' }
     case 'coverage':
     case 'generate':
-    case 'off-desk':
+    case 'edit':
     case 'schedule':
       return { page: parts[0] }
+    // The Edit step was called Off-desk; old links and bookmarks still land on it.
+    case 'off-desk':
+      return { page: 'edit' }
     case 'settings':
       return { page: 'settings', tab: SETTINGS_TABS.find((t) => t === parts[1]) ?? 'shifts' }
     default:

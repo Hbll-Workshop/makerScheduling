@@ -159,7 +159,7 @@ describe('undo history', () => {
 describe('steps', () => {
   it('tracks progress through the steps', () => {
     const project = cafe()
-    expect(stepStates(project, false)).toEqual({ employees: 'done', coverage: 'done', generate: 'todo', 'off-desk': 'todo', schedule: 'todo' })
+    expect(stepStates(project, false)).toEqual({ employees: 'done', coverage: 'done', generate: 'todo', edit: 'todo', schedule: 'todo' })
     expect(stepStates(project, true).generate).toBe('done')
     expect(stepStates(saveSchedule(project, project, fakeSchedule()), true).schedule).toBe('done')
   })
@@ -254,7 +254,7 @@ describe('routes', () => {
       { page: 'employee', id: 'ana lee', tab: 'availability' },
       { page: 'coverage' },
       { page: 'generate' },
-      { page: 'off-desk' },
+      { page: 'edit' },
       { page: 'schedule' },
       { page: 'settings', tab: 'priorities' },
     ]
@@ -267,6 +267,7 @@ describe('routes', () => {
     expect(parseRoute('#/employees/ana')).toEqual({ page: 'employee', id: 'ana', tab: 'details' })
     expect(parseRoute('#/settings/bogus')).toEqual({ page: 'settings', tab: 'shifts' })
     expect(parseRoute('#/settings/off-desk')).toEqual({ page: 'settings', tab: 'shifts' })
+    expect(parseRoute('#/off-desk')).toEqual({ page: 'edit' })
   })
 })
 

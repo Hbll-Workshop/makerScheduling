@@ -556,8 +556,10 @@ export function offDeskLostOnRestore(saved: SavedSchedule): number {
 }
 
 /**
- * Takes desk hours away from one person (`slotIndex(day, hour)`). Any hour that leaves short of its
- * headcount shows up in {@link coverageGaps}, to be filled with {@link assignDesk}.
+ * Takes desk hours away from one person (`slotIndex(day, hour)`). If that leaves an hour short of
+ * its headcount while someone else is working off desk then, their off-desk hour moves to the desk
+ * to cover it (see {@link coverFromOffDesk}). Any hour still short shows up in {@link coverageGaps},
+ * to be filled with {@link assignDesk}.
  */
 export function eraseDeskHours(project: Project, employeeId: string, slots: Iterable<number>): Project {
   const saved = project.saved
@@ -565,11 +567,129 @@ export function eraseDeskHours(project: Project, employeeId: string, slots: Iter
   if (!saved || !member) return project
   const desk = dayMasks(saved.shifts, employeeId)
   const before = desk.join()
+  const erased: number[] = []
   for (const slot of slots) {
     const day = Math.floor(slot / HOURS_PER_DAY)
-    if (day >= 0 && day < DAYS_PER_WEEK) desk[day] &= ~(1 << (slot % HOURS_PER_DAY))
+    const bit = 1 << (slot % HOURS_PER_DAY)
+    if (day < 0 || day >= DAYS_PER_WEEK || !(desk[day] & bit)) continue
+    desk[day] &= ~bit
+    erased.push(slot)
   }
-  return desk.join() === before ? project : withDeskMasks(project, member, desk)
+  return desk.join() === before ? project : coverFromOffDesk(withDeskMasks(project, member, desk), erased, employeeId)
+}
+
+/**
+ * For each listed hour the desk is now short of, moves someone's off-desk hour at that time onto
+ * the desk: they're already working then, so their total doesn't change. When several people are
+ * off desk then, whoever marked the hour preferred goes first, then roster order. `exclude` (whoever
+ * was just taken off the desk) is never moved back on.
+ */
+export function coverFromOffDesk(project: Project, slots: Iterable<number>, exclude: string): Project {
+  const saved = project.saved
+  if (!saved) return project
+  const staffed = deskHeadcount(saved)
+  const moves = new Map<string, number[]>()
+  for (const slot of slots) {
+    const day = Math.floor(slot / HOURS_PER_DAY)
+    const hour = slot % HOURS_PER_DAY
+    const pickable = saved.team.filter(
+      (m) =>
+        m.employeeId !== exclude &&
+        !(moves.get(m.employeeId) ?? []).includes(slot) &&
+        saved.offDesk.some((s) => s.employeeId === m.employeeId && s.day === day && hour >= s.startHour && hour < s.endHour),
+    )
+    const prefers = (id: string) => project.employees.find((e) => e.id === id)?.availability[slot] === Availability.Preferred
+    pickable.sort((a, b) => Number(prefers(b.employeeId)) - Number(prefers(a.employeeId)))
+    for (const m of pickable) {
+      if (staffed[slot] >= (project.minCoverage[slot] ?? 0)) break
+      moves.set(m.employeeId, [...(moves.get(m.employeeId) ?? []), slot])
+      staffed[slot]++
+    }
+  }
+  let next = project
+  for (const [id, moved] of moves) {
+    const member = saved.team.find((m) => m.employeeId === id)!
+    const desk = dayMasks(saved.shifts, id)
+    const off = dayMasks(saved.offDesk, id)
+    for (const slot of moved) {
+      const day = Math.floor(slot / HOURS_PER_DAY)
+      const bit = 1 << (slot % HOURS_PER_DAY)
+      desk[day] |= bit
+      off[day] &= ~bit
+    }
+    next = withDeskMasks(next, member, desk)
+    const offDesk = shiftsFromMasks(off, member)
+    next = withSaved(next, (s) => ({ ...s, offDesk: sortShifts([...s.offDesk.filter((x) => x.employeeId !== id), ...offDesk]) }))
+  }
+  return next
+}
+
+/**
+ * Hours that were someone's off-desk hours in `before` and are their desk hours in `after`, as one
+ * shift per unbroken run: what {@link coverFromOffDesk} moved, for telling the person editing.
+ */
+export function offDeskMovedToDesk(before: SavedSchedule, after: SavedSchedule): SavedShift[] {
+  const out: SavedShift[] = []
+  for (const member of after.team) {
+    const was = dayMasks(before.offDesk, member.employeeId)
+    const now = dayMasks(after.shifts, member.employeeId)
+    const wasDesk = dayMasks(before.shifts, member.employeeId)
+    out.push(...shiftsFromMasks(was.map((m, day) => m & now[day] & ~wasDesk[day]), member))
+  }
+  return sortShifts(out)
+}
+
+/** People at the desk in each week-hour (`slotIndex(day, hour)`). */
+export function deskHeadcount(saved: SavedSchedule): number[] {
+  const staffed = new Array<number>(WEEK_HOURS).fill(0)
+  for (const s of saved.shifts) for (let h = s.startHour; h < s.endHour; h++) staffed[slotIndex(s.day, h)]++
+  return staffed
+}
+
+/**
+ * Why `employeeId` can't be painted onto the desk at `slot`, or `null` if they can: the hour must
+ * need someone and still be short of its headcount (nobody is ever over-staffed), and they must be
+ * on the roster and available. Hours they already work at the desk can't be painted again.
+ */
+export function deskPaintBlock(project: Project, saved: SavedSchedule, employeeId: string, slot: number, staffed = deskHeadcount(saved)): string | null {
+  const day = Math.floor(slot / HOURS_PER_DAY)
+  const hour = slot % HOURS_PER_DAY
+  if (saved.shifts.some((s) => s.employeeId === employeeId && s.day === day && hour >= s.startHour && hour < s.endHour)) return 'already at the desk'
+  const need = project.minCoverage[slot] ?? 0
+  if (need === 0) return 'no coverage needed'
+  const employee = project.employees.find((e) => e.id === employeeId)
+  if (!employee) return 'no longer on the team'
+  if (employee.availability[slot] === Availability.Unavailable) return 'unavailable'
+  if (staffed[slot] >= need) return `the desk already has the ${need === 1 ? 'person' : `${need} people`} it needs`
+  return null
+}
+
+/**
+ * Paints desk hours for one person (`slotIndex(day, hour)`), joined onto any desk shift they touch.
+ * Hours refused by {@link deskPaintBlock} are skipped. Painting over their own off-desk hours turns
+ * those hours into desk hours.
+ */
+export function paintDesk(project: Project, employeeId: string, slots: Iterable<number>): Project {
+  const saved = project.saved
+  const member = saved?.team.find((m) => m.employeeId === employeeId)
+  if (!saved || !member) return project
+  const staffed = deskHeadcount(saved)
+  const desk = dayMasks(saved.shifts, employeeId)
+  const off = dayMasks(saved.offDesk, employeeId)
+  let changed = false
+  for (const slot of slots) {
+    if (slot < 0 || slot >= WEEK_HOURS || deskPaintBlock(project, saved, employeeId, slot, staffed) !== null) continue
+    const day = Math.floor(slot / HOURS_PER_DAY)
+    const bit = 1 << (slot % HOURS_PER_DAY)
+    desk[day] |= bit
+    off[day] &= ~bit
+    staffed[slot]++
+    changed = true
+  }
+  if (!changed) return project
+  const withDesk = withDeskMasks(project, member, desk)
+  const offDesk = shiftsFromMasks(off, member)
+  return withSaved(withDesk, (s) => ({ ...s, offDesk: sortShifts([...s.offDesk.filter((x) => x.employeeId !== employeeId), ...offDesk]) }))
 }
 
 /** Gives one person desk hours over `block`, joined onto any desk shift it touches. */
@@ -590,8 +710,7 @@ export interface CoverageGap extends ShiftBlock {
 
 /** Hours whose desk headcount is below what Coverage asks for, as unbroken stretches per day. */
 export function coverageGaps(project: Project, saved: SavedSchedule): CoverageGap[] {
-  const staffed = new Array<number>(WEEK_HOURS).fill(0)
-  for (const s of saved.shifts) for (let h = s.startHour; h < s.endHour; h++) staffed[slotIndex(s.day, h)]++
+  const staffed = deskHeadcount(saved)
   const missing = (day: number, hour: number) => Math.max(0, (project.minCoverage[slotIndex(day, hour)] ?? 0) - staffed[slotIndex(day, hour)])
   const gaps: CoverageGap[] = []
   for (let day = 0; day < DAYS_PER_WEEK; day++) {

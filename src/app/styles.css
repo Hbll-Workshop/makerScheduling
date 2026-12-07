@@ -844,6 +844,9 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
     color-mix(in srgb, var(--avail-not-preferred) 18%, var(--surface)) 5px 8px);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--avail-not-preferred) 55%, var(--surface));
 }
+/* The desk is short this hour: free cells say "Needed" with a warning edge. */
+.week-cell.od-short { font-size: 10.5px; font-weight: 600; color: var(--warning-text); box-shadow: inset 0 0 0 2px var(--warning); }
+.swatch.od-short { box-shadow: inset 0 0 0 1.5px var(--warning); }
 /* Unavailable: a solid, darker grey. */
 .od-unavailable { background: color-mix(in srgb, var(--text-3) 42%, var(--surface)); }
 /* No coverage needed: faint and hatched, like a closed hour on the Coverage page. */
@@ -865,3 +868,4 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
 .gap-candidate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s-2); }
 .gap-name { font-weight: 600; min-width: 6rem; }
 .gap-candidate .btn { margin-left: auto; }
+.switched-list { margin: 4px 0 0; padding-left: 1.2em; font-size: 13px; }

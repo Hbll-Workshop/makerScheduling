@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { CoveragePage } from './app/components/CoveragePage'
 import { EmployeePage } from './app/components/EmployeePage'
 import { EmployeesPage } from './app/components/EmployeesPage'
-import { OffDeskPage } from './app/components/OffDeskPage'
+import { EditPage } from './app/components/EditPage'
 import { SchedulePanel } from './app/components/SchedulePanel'
 import { ProjectSwitcher } from './app/components/ProjectSwitcher'
 import { SettingsPage } from './app/components/SettingsPage'
@@ -201,7 +201,7 @@ export function App() {
 
   const adoptSchedule = (run: SolvedRun, index: number) => {
     update((p) => saveSchedule(p, run.project, run.schedules[index]))
-    goTo('off-desk')
+    goTo('edit')
   }
 
   return (
@@ -346,7 +346,7 @@ export function App() {
               {route.page === 'generate' && (
                 <SolvePanel project={project} update={update} solver={solver} problems={problems} navigate={navigate} onUseSchedule={adoptSchedule} />
               )}
-              {route.page === 'off-desk' && <OffDeskPage project={project} update={update} navigate={navigate} />}
+              {route.page === 'edit' && <EditPage project={project} update={update} navigate={navigate} />}
               {route.page === 'schedule' && <SchedulePanel project={project} update={update} navigate={navigate} />}
               {route.page === 'settings' && <SettingsPage project={project} update={update} navigate={navigate} tab={route.tab} />}
             </main>
