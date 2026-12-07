@@ -1,6 +1,6 @@
 {
   "name": "Small Cafe",
-  "threshold": 70,
+  "threshold": 60,
   "config": {
     "operatingHours": {
       "Mon": [9, 15],

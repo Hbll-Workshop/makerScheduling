@@ -3,7 +3,6 @@ import {
   consecutiveDaysRule,
   evenDistributionRule,
   nonPreferredHourRule,
-  overCoverageRule,
   overTargetHoursRule,
   shortShiftRule,
   splitShiftRule,
@@ -15,7 +14,6 @@ export type BuiltinRuleId =
   | 'nonPreferredHour'
   | 'splitShift'
   | 'shortShift'
-  | 'overCoverage'
   | 'underTargetHours'
   | 'overTargetHours'
   | 'consecutiveDays'
@@ -77,15 +75,6 @@ export const RULE_CATALOG: readonly RuleCatalogEntry[] = [
     defaultWeight: 2,
     bound: 'tight',
     build: (s) => shortShiftRule(s.weight, s.comfortableLength ?? DEFAULT_COMFORTABLE_LENGTH),
-  },
-  {
-    id: 'overCoverage',
-    label: 'Over-staffing',
-    unit: 'per extra staffed hour',
-    description: 'Staffed hours beyond the minimum headcount — a proxy for labor cost.',
-    defaultWeight: 1,
-    bound: 'tight',
-    build: (s) => overCoverageRule(s.weight),
   },
   {
     id: 'underTargetHours',

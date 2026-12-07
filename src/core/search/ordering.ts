@@ -68,8 +68,8 @@ export function buildSlotOrder(
  *
  * Fewest, not most. The solver ranks candidates primarily by how much unmet coverage they
  * fill (see `rankCandidates`), so this only decides between patterns that are equally useful
- * for coverage — and among those, the shorter one is strictly better: it costs less
- * over-coverage and pushes fewer people past their target hours. Preferring longer shifts here
+ * for coverage — and among those, the shorter one is usually better: it leaves room for
+ * others in a capped hour and pushes fewer people past their target hours. Preferring longer shifts here
  * makes the search dive straight into rosters where everyone works their weekly maximum.
  *
  * This is a static ordering computed once. It never changes which schedules exist, only the

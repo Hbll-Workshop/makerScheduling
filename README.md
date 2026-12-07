@@ -20,7 +20,7 @@ The app builds one weekly schedule, which repeats unchanged for as long as you u
 no dates: a project is one week's pattern and the schedule chosen for it. To plan a different
 term, make or duplicate a project from the project switcher.
 
-The app is four steps, shown in the sidebar. Each page has its own address (`#/employees`,
+The app is five steps, shown in the sidebar. Each page has its own address (`#/employees`,
 `#/coverage`, …), so the browser's Back button and bookmarks work. **Back** / **Next** at the
 foot of each step move along, and a step gets a check mark once it's done.
 
@@ -30,7 +30,8 @@ foot of each step move along, and a step gets a check mark once it's done.
    - **Details** — name, target and maximum weekly hours, on the schedule or not, duplicate, delete.
    - **Availability** — paint their week as preferred, not preferred, or unavailable.
 2. **Coverage** — how many people you need each hour. Pick a number and drag
-   across the grid; **Closed** (0) marks hours nobody is needed. Opening hours follow from it: each
+   across the grid; **Closed** (0) marks hours nobody is needed. The number is exact: schedules
+   never put more people on an hour than it asks for. Opening hours follow from it: each
    day opens at its first hour needing someone and closes after its last.
 3. **Generate** — one click finds the best few schedules (10 by default), with a **Search time**
    of Quick, Normal or Thorough. The search stops early once 25 seconds pass without a better
@@ -38,8 +39,11 @@ foot of each step move along, and a step gets a check mark once it's done.
    staffing by hour, then choose **Use this schedule**. Shifts show as a **Timeline** (hours
    across the top, one bar per shift in that person's colour) or as a **Table** of people by day. Under **Advanced**, the original mode keeps
    every schedule above a minimum score, with **Find achievable score** to pick that minimum.
-4. **Schedule** — the saved weekly schedule, its off-desk hours, and **Download CSV** (a week grid
-   with one row per person and a column per weekday, or a shift list with one row per shift).
+4. **Off-desk** — add off-desk hours by hand around the chosen desk schedule. It lists everyone
+   still below their weekly target, how many hours they want, and when they're free; click a free
+   time to fill in the form. See [Off-desk hours](#off-desk-hours).
+5. **Schedule** — the saved weekly schedule, off-desk hours included, and **Download CSV** (a week
+   grid with one row per person and a column per weekday, or a shift list with one row per shift).
 
 **Settings** (the gear in the top bar) holds what's set once and rarely touched: **Shift rules**
 (shift lengths, daily hours, split shifts) and **Priorities** (each thing to avoid at Off, Low,
@@ -47,7 +51,7 @@ Normal or High, which are multiples of the rule's default weight; **Show exact w
 the numbers).
 
 **The routine** is therefore: Employees (who's in, their availability) → Coverage → Generate →
-Use this schedule → Download CSV. Come back when the team or the hours change.
+Use this schedule → Off-desk → Download CSV. Come back when the team or the hours change.
 
 Everything autosaves in the browser (`localStorage`), including the saved schedule. **Undo** and
 **Redo** sit in the top bar (Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z); a paint stroke undoes in one step.
@@ -116,29 +120,27 @@ don't share data. Move a project across with **Save backup file** / **Open backu
 ## Off-desk hours
 
 There are two kinds of shift. **Desk** shifts are what Generate builds to meet coverage.
-**Off-desk** shifts are paid hours away from the desk, drawn from a fixed weekly budget shared by
-the whole team (**Settings → Off-desk hours**; 0 turns it off). They never
-count toward coverage.
+**Off-desk** shifts are paid hours away from the desk, added by hand on the **Off-desk** step. They
+never count toward coverage.
 
-When you choose **Use this schedule**, off-desk hours are suggested for everyone the desk
-schedule leaves below their weekly target. The budget goes out an hour at a time to whoever is
-furthest below, so a tight budget narrows the biggest gaps first, and nobody is taken past their
-target. Each person's hours are then placed as timed blocks: only when they're available (time
-off included) and not at the desk, preferred hours first, at most one off-desk block a day,
-within the daily-hours limit, and with any stretch of continuous work within the longest-shift
-limit.
+The step's **Still want hours** card lists everyone whose desk and off-desk hours together are
+below their weekly target, with how many hours they still want and when they're free (available,
+and not already at the desk or off desk). Clicking a free time fills in the form, capped at the
+hours they want and the longest-shift limit. The **Off-desk shifts** card shows everyone's shifts:
+remove one with its ×, add one by person, day and time, or **Clear all**. An off-desk shift may not
+overlap that person's desk shifts or other off-desk shifts, and the form warns when one would take
+someone past their target. The step gets its check mark once nobody is below target.
 
-The Schedule page's **Off-desk hours** card shows the budget used and who is still below target.
-Remove a shift with its ×, add one by person, day and time, **Suggest again** to start over from
-the current budget and roster, or **Clear**. Off-desk shifts show dotted and hatched in the
-calendar and are marked in both CSVs (the week grid adds desk, off-desk and total hour columns;
-the shift list adds a Type column).
+Choosing a different schedule keeps the off-desk hours already entered, except any the new desk
+shifts overlap. Off-desk shifts show dotted and hatched in the calendar and are marked in both CSVs
+(the week grid adds desk, off-desk and total hour columns; the shift list adds a Type column).
 
 ---
 
 ## How it works
 
-The admin defines **operating hours** and a **minimum headcount per hour**. Employees have a
+The admin defines **operating hours** and a **headcount per hour**, which is both a minimum and
+a maximum: every hour is staffed with exactly that many people, never more. Employees have a
 max weekly hours cap, a target weekly hours figure, and an availability grid labelling every
 hour **preferred**, **not preferred**, or **unavailable**. The solver decides who works which
 hours.
@@ -184,6 +186,8 @@ Two further prunes need no bounds reasoning at all and do most of the early work
 - **Coverage reachability** — an hour can no longer reach its minimum headcount from the
   employees still undecided.
 - **Weekly hours** — the assignment would breach a hard `maxWeeklyHours` cap.
+- **Over-staffing** — the shift works an hour that already has everyone it needs. Shifts that
+  would work an hour needing nobody are dropped before the search starts.
 
 ### On "every possible combination"
 
@@ -216,7 +220,7 @@ result set never masquerades as the complete one.
 Score is `100 − (total penalty)`, and penalties are **absolute counts**: one non-preferred hour
 costs the same whether the roster is 3 people or 30. A larger week therefore accumulates far
 more penalty and scores well below 100 even when the schedule is good. `small-cafe` peaks at
-**80**; `medium-shop` peaks near **−101**. Neither number means anything on its own.
+**69**; `medium-shop` reaches about **−10**. Neither number means anything on its own.
 
 There is no universal "good score" — measure it:
 
@@ -225,8 +229,8 @@ npm run solve -- src/fixtures/medium-shop.json --calibrate
 ```
 
 ```
-best score found   -101
-suggested threshold -111
+best score found   -10
+suggested threshold -15
 ```
 
 ## Rules
@@ -240,7 +244,6 @@ across slots and supply a monotone bound.
 | `nonPreferredHour` | local | tight |
 | `splitShift` | local | tight |
 | `shortShift` | local | tight |
-| `overCoverage` | global | tight |
 | `overTargetHours` | global | tight |
 | `clopen` — close then open next morning | global | exact once both days decided |
 | `consecutiveDays` | global | tightens as runs close |
@@ -250,7 +253,7 @@ across slots and supply a monotone bound.
 Tight-bound rules drive most of the pruning; weak-bound rules are correct but contribute little
 until deep in the tree.
 
-**Hard constraints are never rules** and are never scored: coverage minimums, `maxWeeklyHours`,
+**Hard constraints are never rules** and are never scored: coverage (exact headcount), `maxWeeklyHours`,
 availability, pinned hours, shift-length bounds, gap bounds, `maxDailyHours`.
 
 ---
@@ -300,7 +303,7 @@ earlier versions may carry `weekStart`, `timeOff` and `pins`; they're ignored.
 
 ## Verification
 
-`npm test` — 214 tests. Three carry the correctness argument:
+`npm test` — 211 tests. Three carry the correctness argument:
 
 **`tests/solver.exhaustive.test.ts` — brute force vs. branch-and-bound.** On a fixture sized so
 full enumeration is feasible, the answer is computed twice: once by naive exhaustion with no
@@ -342,7 +345,7 @@ src/core/report.ts             top-K heap, search report, formatting
 src/core/io.ts                 scenario file parsing and serialization
 src/cli.ts                     dev harness
 src/app/project.ts             editor model: plain-data project, edits, saved schedules, persistence
-src/app/steps.ts               the four steps and whether each is done
+src/app/steps.ts               the five steps and whether each is done
 src/app/routes.ts              pages and their URL hashes
 src/app/priorities.ts          Off/Low/Normal/High ↔ rule weights
 src/app/theme.ts               light / dark mode, following the device until switched

@@ -110,12 +110,11 @@ describe('project model', () => {
   })
 
   it('fills optional sections an older save might lack', () => {
-    const { rules: _rules, search: _search, offDesk: _offDesk, ...older } = projectFromScenario(scenario())
+    const { rules: _rules, search: _search, ...older } = projectFromScenario(scenario())
     older.employees = older.employees.map(({ working: _w, ...e }) => e as never)
     const loaded = normaliseProject(older)
     expect(loaded?.rules).toEqual(defaultRuleSettings())
     expect(loaded?.search.timeLimitSeconds).toBeGreaterThan(0)
-    expect(loaded?.offDesk.weeklyBudget).toBe(0)
     expect(loaded?.employees.every((e) => e.working)).toBe(true)
     expect(loaded?.saved).toBeNull()
   })
@@ -237,7 +236,7 @@ describe('worker handler', () => {
   it('answers a calibration', () => {
     const terminal = run('calibrate').filter((m) => m.type !== 'progress')
     expect(terminal).toHaveLength(1)
-    expect(terminal[0]).toMatchObject({ type: 'calibrated', runId: 7, bestScore: 80 })
+    expect(terminal[0]).toMatchObject({ type: 'calibrated', runId: 7, bestScore: 69 })
   })
 
   it('turns an invalid project into an error message with the problem list', () => {

@@ -92,8 +92,9 @@ export function meetsCoverage(indices: Int32Array, ctx: ProblemContext): boolean
       if (mask & (1 << hour)) coverage[day * HOURS_PER_DAY + hour]++
     }
   }
+  // Coverage is exact: short of the headcount is invalid, and so is anyone beyond it.
   for (let i = 0; i < WEEK_HOURS; i++) {
-    if (coverage[i] < ctx.config.minCoverage[i]) return false
+    if (coverage[i] !== ctx.config.minCoverage[i]) return false
   }
   return true
 }

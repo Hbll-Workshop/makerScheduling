@@ -206,7 +206,6 @@ describe('state apply/undo is a perfect inverse', () => {
       employeeRemainingCapacity: [...s.employeeRemainingCapacity],
       employeeDecidedDays: [...s.employeeDecidedDays],
       localPenalty: s.localPenalty,
-      overCoverageHours: s.overCoverageHours,
     })
 
   it('returns to the exact prior state after any single move', () => {

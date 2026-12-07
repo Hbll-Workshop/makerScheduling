@@ -2,109 +2,24 @@ import { describe, expect, it } from 'vitest'
 import {
   addOffDeskShift,
   clearOffDesk,
+  freeTimes,
   normaliseProject,
   offDeskConflict,
   projectFromScenario,
   removeOffDeskShift,
-  resuggestOffDesk,
   saveSchedule,
-  savedRows,
+  stillWantingHours,
   type Project,
 } from '../src/app/project'
-import { placeOffDesk, suggestOffDesk, type OffDeskLimits } from '../src/core/offDesk'
-import { Availability, WEEK_HOURS, slotIndex, type Employee, type Schedule, type ShiftBlock } from '../src/core/types'
+import { stepStates } from '../src/app/steps'
+import type { Schedule } from '../src/core/types'
 import { loadFixture } from './helpers'
-
-const LIMITS: OffDeskLimits = { maxShiftLength: 4, maxDailyHours: 8 }
-
-/** Available (preferred) 9am–5pm Mon–Fri unless `grid` says otherwise. */
-function person(id: string, target: number, grid?: (day: number, hour: number) => Availability): Employee {
-  const availability = new Uint8Array(WEEK_HOURS)
-  for (let day = 0; day < 7; day++) {
-    for (let hour = 0; hour < 24; hour++) {
-      availability[slotIndex(day, hour)] = grid ? grid(day, hour) : day < 5 && hour >= 9 && hour < 17 ? Availability.Preferred : Availability.Unavailable
-    }
-  }
-  return { id, name: id, targetWeeklyHours: target, maxWeeklyHours: 40, availability }
-}
-
-const hours = (blocks: ShiftBlock[]) => blocks.reduce((sum, b) => sum + b.endHour - b.startHour, 0)
-const overlaps = (a: ShiftBlock, b: ShiftBlock) => a.day === b.day && a.startHour < b.endHour && b.startHour < a.endHour
-
-describe('suggestOffDesk', () => {
-  it('gives nothing to people already at target, and nothing beyond anyone’s target', () => {
-    const employees = [person('a', 4), person('b', 10)]
-    const desk = [[{ day: 0, startHour: 9, endHour: 13 }], [{ day: 1, startHour: 9, endHour: 13 }]]
-    const out = suggestOffDesk({ employees, desk, budget: 100, limits: LIMITS })
-    expect(hours(out[0])).toBe(0)
-    expect(hours(out[1])).toBe(6)
-  })
-
-  it('shares a tight budget, narrowing the biggest gaps first', () => {
-    const employees = [person('a', 8), person('b', 8), person('c', 12)]
-    const out = suggestOffDesk({ employees, desk: [[], [], []], budget: 12, limits: LIMITS })
-    // c starts 4h further behind, so takes the first 4h; the other 8h go round in turn.
-    expect(out.map(hours)).toEqual([3, 3, 6])
-  })
-
-  it('never hands out more than the budget', () => {
-    const employees = [person('a', 20), person('b', 20)]
-    const out = suggestOffDesk({ employees, desk: [[], []], budget: 7, limits: LIMITS })
-    expect(hours(out[0]) + hours(out[1])).toBe(7)
-  })
-
-  it('passes hours someone has no room for on to others', () => {
-    // a is free only Mon 9–11.
-    const a = person('a', 10, (day, hour) => (day === 0 && hour >= 9 && hour < 11 ? Availability.Preferred : Availability.Unavailable))
-    const out = suggestOffDesk({ employees: [a, person('b', 10)], desk: [[], []], budget: 8, limits: LIMITS })
-    expect(hours(out[0])).toBe(2)
-    expect(hours(out[1])).toBe(6)
-  })
-})
-
-describe('placeOffDesk', () => {
-  it('stays inside availability, clear of desk shifts, one block a day, within shift limits', () => {
-    const e = person('a', 40)
-    const desk = [{ day: 0, startHour: 9, endHour: 12 }, { day: 2, startHour: 13, endHour: 17 }]
-    const out = placeOffDesk(e, desk, 30, LIMITS)
-    const days = out.map((b) => b.day)
-    expect(new Set(days).size).toBe(days.length)
-    for (const b of out) {
-      expect(b.endHour - b.startHour).toBeLessThanOrEqual(LIMITS.maxShiftLength)
-      expect(desk.some((d) => overlaps(d, b))).toBe(false)
-      for (let h = b.startHour; h < b.endHour; h++) expect(e.availability[slotIndex(b.day, h)]).not.toBe(Availability.Unavailable)
-      // Joined onto a desk shift, the continuous stretch still respects the longest-shift limit.
-      for (const d of desk.filter((d) => d.day === b.day && (d.endHour === b.startHour || d.startHour === b.endHour))) {
-        expect(Math.max(d.endHour, b.endHour) - Math.min(d.startHour, b.startHour)).toBeLessThanOrEqual(LIMITS.maxShiftLength)
-      }
-    }
-  })
-
-  it('respects the daily limit counting desk hours', () => {
-    const e = person('a', 40, (day) => (day === 0 ? Availability.Preferred : Availability.Unavailable))
-    const out = placeOffDesk(e, [{ day: 0, startHour: 9, endHour: 15 }], 10, { maxShiftLength: 8, maxDailyHours: 8 })
-    expect(hours(out)).toBe(2)
-  })
-
-  it('prefers preferred hours over not-preferred ones', () => {
-    const e = person('a', 40, (day, hour) => {
-      if (day !== 0) return Availability.Unavailable
-      if (hour >= 8 && hour < 12) return Availability.NotPreferred
-      if (hour >= 14 && hour < 18) return Availability.Preferred
-      return Availability.Unavailable
-    })
-    expect(placeOffDesk(e, [], 3, LIMITS)).toEqual([{ day: 0, startHour: 14, endHour: 17 }])
-  })
-})
 
 // ---------------------------------------------------------------------------
 // On a project's saved schedules.
 // ---------------------------------------------------------------------------
 
-const cafe = (budget = 0): Project => ({
-  ...projectFromScenario({ ...loadFixture('small-cafe.json'), name: 'Small Cafe' }),
-  offDesk: { weeklyBudget: budget },
-})
+const cafe = (): Project => projectFromScenario({ ...loadFixture('small-cafe.json'), name: 'Small Cafe' })
 
 /** ana Mon 9–1, ben Tue 11–3, cleo nothing: everyone below target. */
 const schedule = (): Schedule => ({
@@ -116,23 +31,46 @@ const schedule = (): Schedule => ({
 })
 
 describe('off-desk hours on the saved schedule', () => {
-  it('suggests hours when a schedule is saved, within budget and targets, clear of desk shifts', () => {
-    const p = cafe(6)
-    const saved = saveSchedule(p, p, schedule()).saved!
-    const total = saved.offDesk.reduce((sum, s) => sum + s.endHour - s.startHour, 0)
-    expect(total).toBeGreaterThan(0)
-    expect(total).toBeLessThanOrEqual(6)
-    for (const row of savedRows(saved)) expect(row.hours).toBeLessThanOrEqual(row.targetWeeklyHours)
-    for (const s of saved.offDesk) expect(offDeskConflict({ ...saved, offDesk: [] }, s)).toBeNull()
-  })
-
-  it('suggests nothing without a budget', () => {
-    const p = cafe(0)
+  it('starts with none: off-desk hours are added by hand', () => {
+    const p = cafe()
     expect(saveSchedule(p, p, schedule()).saved!.offDesk).toEqual([])
   })
 
-  it('adds, refuses overlaps, removes, clears and re-suggests', () => {
-    let p = cafe(0)
+  it('lists who still wants hours, with how many, until they reach their target', () => {
+    let p = cafe()
+    p = saveSchedule(p, p, schedule())
+    // Targets: ana 8, ben 8, cleo 6.
+    expect(stillWantingHours(p.saved!).map((r) => [r.employeeId, r.wants])).toEqual([['ana', 4], ['ben', 4], ['cleo', 6]])
+    expect(stepStates(p, false)['off-desk']).toBe('todo')
+
+    p = addOffDeskShift(p, { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 9, endHour: 13 })
+    expect(stillWantingHours(p.saved!).map((r) => r.employeeId)).toEqual(['ben', 'cleo'])
+    p = addOffDeskShift(p, { employeeId: 'ben', employeeName: 'Ben', day: 0, startHour: 11, endHour: 15 })
+    p = addOffDeskShift(p, { employeeId: 'cleo', employeeName: 'Cleo', day: 1, startHour: 10, endHour: 15 })
+    p = addOffDeskShift(p, { employeeId: 'cleo', employeeName: 'Cleo', day: 0, startHour: 9, endHour: 10 })
+    expect(stillWantingHours(p.saved!)).toEqual([])
+    expect(stepStates(p, false)['off-desk']).toBe('done')
+  })
+
+  it('offers free times: available and not already working', () => {
+    let p = cafe()
+    p = saveSchedule(p, p, schedule())
+    // Ana is available Mon 9–3 and Tue 9–1, and at the desk Mon 9–1.
+    expect(freeTimes(p, p.saved!, 'ana')).toEqual([
+      { day: 0, startHour: 13, endHour: 15 },
+      { day: 1, startHour: 9, endHour: 13 },
+    ])
+    p = addOffDeskShift(p, { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 10, endHour: 12 })
+    expect(freeTimes(p, p.saved!, 'ana')).toEqual([
+      { day: 0, startHour: 13, endHour: 15 },
+      { day: 1, startHour: 9, endHour: 10 },
+      { day: 1, startHour: 12, endHour: 13 },
+    ])
+    expect(freeTimes(p, p.saved!, 'nobody')).toEqual([])
+  })
+
+  it('adds, refuses overlaps, removes and clears', () => {
+    let p = cafe()
     p = saveSchedule(p, p, schedule())
     const add = { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 9, endHour: 12 }
     p = addOffDeskShift(p, add)
@@ -145,24 +83,29 @@ describe('off-desk hours on the saved schedule', () => {
 
     expect(removeOffDeskShift(p, 'ana', 1, 9).saved!.offDesk).toEqual([])
     expect(clearOffDesk(p).saved!.offDesk).toEqual([])
-
-    p = resuggestOffDesk({ ...p, offDesk: { weeklyBudget: 3 } })
-    const total = p.saved!.offDesk.reduce((sum, s) => sum + s.endHour - s.startHour, 0)
-    expect(total).toBe(3)
   })
 
-  it('survives a storage round trip, and older saves load with no off-desk hours', () => {
-    const p = cafe(6)
-    const withSaved = saveSchedule(p, p, schedule())
+  it('keeps hand-entered hours when a different schedule is chosen, unless the new desk shifts overlap them', () => {
+    let p = cafe()
+    p = saveSchedule(p, p, schedule())
+    const keep = { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 9, endHour: 11 }
+    const lose = { employeeId: 'cleo', employeeName: 'Cleo', day: 0, startHour: 9, endHour: 12 }
+    p = addOffDeskShift(addOffDeskShift(p, keep), lose)
+    const other: Schedule = { ...schedule(), blocks: [[{ day: 0, startHour: 12, endHour: 15 }], [], [{ day: 0, startHour: 9, endHour: 12 }]] }
+    expect(saveSchedule(p, p, other).saved!.offDesk).toEqual([keep])
+  })
+
+  it('survives a storage round trip; an older save\'s budget is dropped and missing hours load as none', () => {
+    const p = cafe()
+    const withSaved = addOffDeskShift(saveSchedule(p, p, schedule()), { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 9, endHour: 11 })
     const back = normaliseProject(JSON.parse(JSON.stringify(withSaved)))!
-    expect(back.offDesk).toEqual({ weeklyBudget: 6 })
     expect(back.saved).toEqual(withSaved.saved)
 
     const older = JSON.parse(JSON.stringify(withSaved))
-    delete older.offDesk
+    older.offDesk = { weeklyBudget: 6 }
     delete older.saved.offDesk
     const loaded = normaliseProject(older)!
-    expect(loaded.offDesk).toEqual({ weeklyBudget: 0 })
+    expect('offDesk' in loaded).toBe(false)
     expect(loaded.saved!.offDesk).toEqual([])
   })
 })

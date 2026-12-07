@@ -145,7 +145,28 @@ function materialise(
   }
 }
 
-/** Precomputes everything the search treats as immutable. */
+/** The most people allowed on each hour: `maxCoverage` when set, otherwise exactly what's required. */
+export function coverageCap(config: ScheduleConfig): Uint8Array {
+  return config.maxCoverage ?? config.minCoverage
+}
+
+/** Bitmask of the hours on `day` that anyone may work: those whose headcount cap is above 0. */
+export function demandMask(config: ScheduleConfig, day: number): number {
+  const cap = coverageCap(config)
+  let mask = 0
+  for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
+    if (cap[slotIndex(day, hour)] > 0) mask |= 1 << hour
+  }
+  return mask
+}
+
+/**
+ * Precomputes everything the search treats as immutable.
+ *
+ * Headcount is capped at what each hour needs (nobody is ever over-staffed), so a pattern working
+ * any hour capped at 0 can never be part of a schedule. Those are dropped here, which also
+ * keeps `coverableMask` honest for the coverage-reachability prune.
+ */
 export function buildProblemContext(
   employees: Employee[],
   config: ScheduleConfig,
@@ -154,11 +175,12 @@ export function buildProblemContext(
   const patterns: DayPattern[][] = new Array(slotCount)
   const maxHoursPerSlot = new Int32Array(slotCount)
   const coverableMask = new Int32Array(slotCount)
+  const demand = Array.from({ length: DAYS_PER_WEEK }, (_, day) => demandMask(config, day))
 
   for (let e = 0; e < employees.length; e++) {
     for (let day = 0; day < DAYS_PER_WEEK; day++) {
       const slot = e * DAYS_PER_WEEK + day
-      const list = enumerateDayPatterns(employees[e], day, config)
+      const list = enumerateDayPatterns(employees[e], day, config).filter((p) => (p.mask & ~demand[day]) === 0)
       let maxHours = 0
       let union = 0
       for (const p of list) {

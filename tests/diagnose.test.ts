@@ -54,13 +54,22 @@ describe('diagnoseInfeasible', () => {
   })
 
   it('narrows a day whose shifts can’t be fitted together to the impossible stretch', () => {
-    // Ana is the only one who can cover 9am and 1–3pm, but one 3h shift can't reach both.
+    // 9am–1pm needs exactly one person each hour, but shifts are exactly 3h: two would overlap.
     const employees = [person('Ana', 40, [[0, 9, 15]]), person('Ben', 40, [[0, 10, 13]])]
     const cfg = config({ minShiftLength: 3, maxShiftLength: 3, maxDailyHours: 3 }, [[0, 9, 15, 1]], [[0, 9, 15]])
     expectImpossible(employees, cfg)
     const [message] = diagnoseInfeasible(employees, cfg)
-    expect(message).toContain("Mon 9am–2pm can't be covered: it needs 1 person every hour")
-    expect(message).toContain('Available then: Ana (9am–2pm); Ben (10am–1pm)')
+    expect(message).toContain("Mon 9am–1pm can't be covered: it needs exactly 1 person every hour")
+    expect(message).toContain('without putting more people on than an hour needs')
+    expect(message).toContain('Available then: Ana (9am–1pm); Ben (10am–1pm)')
+  })
+
+  it('explains an hour only reachable by shifts that would run into hours needing nobody', () => {
+    // 9–10am needs someone, 10–11am needs nobody, so every 3h shift covering 9am over-staffs 10am.
+    const employees = [person('Ana', 40, [[0, 9, 15]])]
+    const cfg = config({ minShiftLength: 3, maxShiftLength: 3, maxDailyHours: 6 }, [[0, 9, 10, 1], [0, 11, 14, 1]], [[0, 9, 14]])
+    expectImpossible(employees, cfg)
+    expect(diagnoseInfeasible(employees, cfg)).toEqual([expect.stringContaining('run into hours that need nobody')])
   })
 
   it('says when every day works alone but weekly hours run out across them', () => {

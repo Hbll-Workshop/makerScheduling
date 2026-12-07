@@ -54,6 +54,12 @@ export interface ScheduleConfig {
   operatingHours: (OperatingWindow | null)[]
   /** Flat 7*24 grid of required headcount per hour. */
   minCoverage: Uint8Array
+  /**
+   * Optional flat 7*24 grid: the most people allowed on each hour. Defaults to `minCoverage`, so
+   * every hour gets exactly the headcount it asks for and is never over-staffed. Only set apart
+   * from `minCoverage` internally, to search a relaxed problem (see `diagnose.ts`).
+   */
+  maxCoverage?: Uint8Array
   minShiftLength: number
   maxShiftLength: number
   maxDailyHours: number

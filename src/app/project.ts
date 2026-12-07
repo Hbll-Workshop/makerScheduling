@@ -1,6 +1,5 @@
 import { ConfigError, DEFAULT_CONFIG, validateProblem } from '../core/config'
 import type { Scenario } from '../core/io'
-import { suggestOffDesk } from '../core/offDesk'
 import { normaliseRuleSettings, type RuleSetting } from '../core/rules/catalog'
 import {
   Availability,
@@ -36,16 +35,7 @@ export interface Project {
   search: SearchSettings
   /** The schedule chosen for the week, or `null` before one is chosen. */
   saved: SavedSchedule | null
-  offDesk: OffDeskSettings
 }
-
-/** Off-desk work: paid hours away from the desk, from a budget shared by the whole team. */
-export interface OffDeskSettings {
-  /** Off-desk hours the whole team may use each week. */
-  weeklyBudget: number
-}
-
-export const DEFAULT_OFF_DESK: OffDeskSettings = { weeklyBudget: 0 }
 
 /**
  * The schedule someone chose. Shifts carry names copied in, so it still reads correctly after the
@@ -59,8 +49,8 @@ export interface SavedSchedule {
   team: SavedMember[]
   shifts: SavedShift[]
   /**
-   * Off-desk shifts, which don't count toward coverage. Suggested when the schedule is saved and
-   * editable afterwards. Never overlap the same person's desk shifts or each other.
+   * Off-desk shifts: paid hours away from the desk, added by hand on the Off-desk step. They don't
+   * count toward coverage, and never overlap the same person's desk shifts or each other.
    */
   offDesk: SavedShift[]
 }
@@ -174,7 +164,6 @@ export function projectFromScenario(scenario: Scenario, search = DEFAULT_SEARCH)
     threshold: scenario.threshold,
     search: { ...search },
     saved: null,
-    offDesk: { ...DEFAULT_OFF_DESK },
   }
 }
 
@@ -366,21 +355,23 @@ export function updateEmployee(project: Project, id: string, patch: Partial<Proj
 // ---------------------------------------------------------------------------
 
 /**
- * Records `schedule` as the project's schedule, replacing any earlier choice, with off-desk hours
- * suggested from the current budget. `solved` must be the project the schedule was built from:
- * blocks are indexed by its employee order, which later edits may have changed.
+ * Records `schedule` as the project's schedule, replacing any earlier choice. `solved` must be the
+ * project the schedule was built from: blocks are indexed by its employee order, which later edits
+ * may have changed.
+ *
+ * Off-desk shifts already entered are kept for anyone still on the team, unless the new desk
+ * shifts overlap them, so choosing a different schedule doesn't throw away work done by hand.
  */
 export function saveSchedule(project: Project, solved: Project, schedule: Schedule, now = new Date()): Project {
   const working = workingEmployees(solved)
   const shifts = toSavedShifts(working, schedule.blocks)
   const team = working.map((e) => ({ employeeId: e.id, employeeName: e.name, targetWeeklyHours: e.targetWeeklyHours }))
-  // Changing the budget doesn't make generated schedules stale, so `solved` may predate it.
-  const { employees, config } = projectToProblem(solved)
-  const offDesk = toSavedShifts(
-    working,
-    suggestOffDesk({ employees, desk: schedule.blocks, budget: project.offDesk.weeklyBudget, limits: config }),
-  )
-  return { ...project, saved: { savedAt: now.toISOString(), score: schedule.score, team, shifts, offDesk } }
+  const next: SavedSchedule = { savedAt: now.toISOString(), score: schedule.score, team, shifts, offDesk: [] }
+  const onTeam = new Set(team.map((m) => m.employeeId))
+  for (const s of project.saved?.offDesk ?? []) {
+    if (onTeam.has(s.employeeId) && offDeskConflict(next, s) === null) next.offDesk.push({ ...s })
+  }
+  return { ...project, saved: next }
 }
 
 /** Blocks per person (in `people` order) as saved shifts, sorted by day then time. */
@@ -425,29 +416,51 @@ export function savedRows(saved: SavedSchedule): SavedRow[] {
 
 export const blockOf = (s: SavedShift): ShiftBlock => ({ day: s.day, startHour: s.startHour, endHour: s.endHour })
 
+/** A team member still below their weekly target, desk and off-desk hours together. */
+export interface WantingRow extends SavedRow {
+  /** Hours short of their target. */
+  wants: number
+}
+
+/** Everyone on a saved schedule still below their weekly target, in roster order. */
+export function stillWantingHours(saved: SavedSchedule): WantingRow[] {
+  return savedRows(saved)
+    .filter((row) => row.hours < row.targetWeeklyHours)
+    .map((row) => ({ ...row, wants: row.targetWeeklyHours - row.hours }))
+}
+
+/**
+ * When someone could take an off-desk shift: runs of hours they're available (by their current
+ * availability) and not already working, desk or off-desk. Empty for anyone no longer on the roster.
+ */
+export function freeTimes(project: Project, saved: SavedSchedule, employeeId: string): ShiftBlock[] {
+  const employee = project.employees.find((e) => e.id === employeeId)
+  if (!employee) return []
+  const busy = [...saved.shifts, ...saved.offDesk].filter((s) => s.employeeId === employeeId)
+  const free = (day: number, hour: number) =>
+    employee.availability[slotIndex(day, hour)] !== Availability.Unavailable &&
+    !busy.some((s) => s.day === day && hour >= s.startHour && hour < s.endHour)
+  const runs: ShiftBlock[] = []
+  for (let day = 0; day < DAYS_PER_WEEK; day++) {
+    let start = -1
+    for (let hour = 0; hour <= HOURS_PER_DAY; hour++) {
+      const open = hour < HOURS_PER_DAY && free(day, hour)
+      if (open && start < 0) start = hour
+      if (!open && start >= 0) {
+        runs.push({ day, startHour: start, endHour: hour })
+        start = -1
+      }
+    }
+  }
+  return runs
+}
+
 // ---------------------------------------------------------------------------
 // Off-desk hours on the saved schedule.
 // ---------------------------------------------------------------------------
 
 function withSaved(project: Project, change: (s: SavedSchedule) => SavedSchedule): Project {
   return project.saved ? { ...project, saved: change(project.saved) } : project
-}
-
-/**
- * Fresh off-desk suggestions, replacing whatever the schedule had. Uses the roster as it is now
- * (availability, targets), for team members who are still on it.
- */
-export function resuggestOffDesk(project: Project): Project {
-  const saved = project.saved
-  if (!saved) return project
-  const { employees: roster, config } = projectRoster(project)
-  const byId = new Map(roster.map((e) => [e.id, e]))
-  const members = saved.team.filter((m) => byId.has(m.employeeId))
-  const employees = members.map((m) => byId.get(m.employeeId)!)
-  const desk = members.map((m) => saved.shifts.filter((s) => s.employeeId === m.employeeId).map(blockOf))
-  const blocks = suggestOffDesk({ employees, desk, budget: project.offDesk.weeklyBudget, limits: config })
-  const people = members.map((m) => ({ id: m.employeeId, name: m.employeeName }))
-  return withSaved(project, (s) => ({ ...s, offDesk: toSavedShifts(people, blocks) }))
 }
 
 export function clearOffDesk(project: Project): Project {
@@ -564,8 +577,8 @@ const isGrid = (value: unknown): value is number[] =>
 /**
  * Accepts anything that came out of storage or a file and returns a well-formed project, or
  * `null`. Structural problems reject the whole document; merely-missing optional sections
- * (rules, search settings) fall back to defaults so older saves keep loading. Dated time off and
- * pins from earlier versions are dropped.
+ * (rules, search settings) fall back to defaults so older saves keep loading. Dated time off,
+ * pins and the off-desk budget from earlier versions are dropped.
  */
 export function normaliseProject(raw: unknown): Project | null {
   if (typeof raw !== 'object' || raw === null) return null
@@ -601,14 +614,7 @@ export function normaliseProject(raw: unknown): Project | null {
     threshold: Number.isFinite(p.threshold) ? p.threshold! : 0,
     search: { ...DEFAULT_SEARCH, ...p.search },
     saved,
-    offDesk: normaliseOffDesk(p.offDesk),
   }
-}
-
-/** Off-desk settings from storage; missing or nonsense values fall back to no budget. */
-function normaliseOffDesk(raw: unknown): OffDeskSettings {
-  const budget = (raw as Partial<OffDeskSettings> | null)?.weeklyBudget
-  return { weeklyBudget: Number.isInteger(budget) && budget! >= 0 ? budget! : DEFAULT_OFF_DESK.weeklyBudget }
 }
 
 /** Storage can be missing or throw (private windows, blocked site data) — treat that as empty. */

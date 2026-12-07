@@ -5,7 +5,6 @@ import { blockOf, removeSavedSchedule, savedRows, type Project, type ProjectUpda
 import type { Route } from '../routes'
 import { scheduleFileName, shiftListCsv, weekGridCsv } from '../scheduleCsv'
 import { colorSlots } from '../people'
-import { OffDeskPanel } from './OffDeskPanel'
 import { ScheduleShifts } from './ScheduleShifts'
 import { Card } from './ui/Card'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -25,7 +24,7 @@ interface SchedulePanelProps {
   navigate: (route: Route) => void
 }
 
-/** The end of the steps: the chosen weekly schedule, its off-desk hours, and ways to get it out. */
+/** The end of the steps: the chosen weekly schedule, off-desk hours included, and ways to get it out. */
 export function SchedulePanel({ project, update, navigate }: SchedulePanelProps) {
   const [removing, setRemoving] = useState(false)
   const saved = project.saved
@@ -70,6 +69,7 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
         <div className="row">
           <span className="hint">Want a different one?</span>
           <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'generate' })}>Generate again</button>
+          <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'off-desk' })}>Edit off-desk hours</button>
           <span className="spacer" />
           <button type="button" className="btn btn--ghost btn--sm btn--danger" onClick={() => setRemoving(true)}>
             <Icon name="trash" size={14} /> Remove
@@ -77,7 +77,6 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
         </div>
       </Card>
 
-      <OffDeskPanel project={project} update={update} navigate={navigate} saved={saved} />
 
       <ConfirmDialog
         open={removing}

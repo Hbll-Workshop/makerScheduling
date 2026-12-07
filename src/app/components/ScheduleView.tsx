@@ -86,22 +86,10 @@ export function ScheduleView({ schedule, project }: { schedule: Schedule; projec
             const need = project.minCoverage[slot]
             if (!isOpen(project, day, hour)) return { className: 'cell-closed', title: `${when}: closed`, text: count ? String(count) : undefined }
             if (count < need) return { className: 'cell-short', text: String(count), title: `${when}: ${count} on shift, ${need} required (short)` }
-            const extra = count - need
-            return {
-              className: `seq-${Math.min(extra, 6)}`,
-              text: String(count),
-              title: `${when}: ${count} on shift, ${need} required${extra ? ` (+${extra} extra)` : ''}`,
-            }
+            return { className: 'seq-0', text: String(count), title: `${when}: ${count} on shift, ${need} required` }
           }}
         />
-        <div className="legend">
-          <span className="legend-item">Number = people on shift. Shade = people beyond the minimum:</span>
-          {[0, 1, 2, 3].map((n) => (
-            <span key={n} className="legend-item">
-              <span className={`swatch seq-${n}`} /> {n === 0 ? 'at minimum' : n === 3 ? '+3 or more' : `+${n}`}
-            </span>
-          ))}
-        </div>
+        <p className="hint">Number = people on shift. Every hour gets exactly the number Coverage asks for, never more.</p>
       </div>
     </div>
   )

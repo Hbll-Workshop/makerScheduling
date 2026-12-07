@@ -7,18 +7,19 @@ import type { StepId } from './steps'
  * the whole state.
  */
 export type EmployeeTab = 'details' | 'availability'
-export type SettingsTab = 'shifts' | 'priorities' | 'off-desk'
+export type SettingsTab = 'shifts' | 'priorities'
 
 export type Route =
   | { page: 'employees' }
   | { page: 'employee'; id: string; tab: EmployeeTab }
   | { page: 'coverage' }
   | { page: 'generate' }
+  | { page: 'off-desk' }
   | { page: 'schedule' }
   | { page: 'settings'; tab: SettingsTab }
 
 const EMPLOYEE_TABS: EmployeeTab[] = ['details', 'availability']
-const SETTINGS_TABS: SettingsTab[] = ['shifts', 'priorities', 'off-desk']
+const SETTINGS_TABS: SettingsTab[] = ['shifts', 'priorities']
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
@@ -31,6 +32,7 @@ export function parseRoute(hash: string): Route {
       return { page: 'employees' }
     case 'coverage':
     case 'generate':
+    case 'off-desk':
     case 'schedule':
       return { page: parts[0] }
     case 'settings':

@@ -190,7 +190,7 @@ describe('rule compilation', () => {
       'shortShift',
       'splitShift',
     ])
-    expect(compiled.globalRules).toHaveLength(6)
+    expect(compiled.globalRules).toHaveLength(5)
     expect(compiled.localPenaltyTable).toHaveLength(ctx.patterns.length)
   })
 })

@@ -26,7 +26,7 @@ export interface SearchState {
   /** Slot id → chosen pattern index, or -1 while undecided. */
   readonly patternAt: Int32Array
 
-  /** Current headcount per week-hour. */
+  /** Current headcount per week-hour. Never above the headcount cap: the solver refuses to over-staff. */
   readonly coverage: Int32Array
   /**
    * `coverage[h] + (contributors still undecided that could cover h) - minCoverage[h]`.
@@ -43,8 +43,6 @@ export interface SearchState {
 
   /** Running weighted total of all local-rule penalties. Only ever grows. */
   localPenalty: number
-  /** Running count of staffed-hours above the required minimum. Only ever grows. */
-  overCoverageHours: number
 }
 
 export function createState(
@@ -89,7 +87,6 @@ export function createState(
     employeeRemainingCapacity,
     employeeDecidedDays: new Int32Array(employeeCount),
     localPenalty: 0,
-    overCoverageHours: 0,
   }
 }
 
@@ -113,10 +110,7 @@ export function applyPattern(state: SearchState, patternIndex: number): void {
 
   const mask = pattern.mask
   for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
-    if (mask & (1 << hour)) {
-      const idx = dayBase + hour
-      if (state.coverage[idx]++ >= ctx.config.minCoverage[idx]) state.overCoverageHours++
-    }
+    if (mask & (1 << hour)) state.coverage[dayBase + hour]++
   }
 
   state.employeeHours[employee] += pattern.hours
@@ -146,10 +140,7 @@ export function undoPattern(state: SearchState): void {
 
   const mask = pattern.mask
   for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
-    if (mask & (1 << hour)) {
-      const idx = dayBase + hour
-      if (--state.coverage[idx] >= ctx.config.minCoverage[idx]) state.overCoverageHours--
-    }
+    if (mask & (1 << hour)) state.coverage[dayBase + hour]--
   }
 
   const forfeited = ctx.coverableMask[slot] & ~pattern.mask

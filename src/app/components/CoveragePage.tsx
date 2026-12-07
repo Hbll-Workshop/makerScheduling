@@ -29,7 +29,7 @@ export function CoveragePage({ project, update }: { project: Project; update: Pr
   return (
     <Card
       title="When do you need people?"
-      description="Pick a number, then click or drag across the grid. 0 means closed."
+      description="Pick a number, then click or drag across the grid. 0 means closed. Each hour gets exactly this many people, never more."
       info="This is the same every week. Your opening hours come from it: each day opens at its first hour needing someone and closes after its last."
       actions={
         <Segmented

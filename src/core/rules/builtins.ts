@@ -1,8 +1,6 @@
 import { maxAchievableHours } from '../state'
 import {
   DAYS_PER_WEEK,
-  HOURS_PER_DAY,
-  WEEK_HOURS,
   type DayPattern,
   type ProblemContext,
 } from '../types'
@@ -20,19 +18,6 @@ function hoursPerEmployee(indices: Int32Array, ctx: ProblemContext): Int32Array 
     }
   }
   return hours
-}
-
-function coverageOf(indices: Int32Array, ctx: ProblemContext): Int32Array {
-  const coverage = new Int32Array(WEEK_HOURS)
-  for (let e = 0; e < ctx.employees.length; e++) {
-    for (let day = 0; day < DAYS_PER_WEEK; day++) {
-      const mask = patternFor(indices, e * DAYS_PER_WEEK + day, ctx).mask
-      for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
-        if (mask & (1 << hour)) coverage[day * HOURS_PER_DAY + hour]++
-      }
-    }
-  }
-  return coverage
 }
 
 /**
@@ -134,24 +119,6 @@ export function shortShiftRule(weight = 2, comfortableLength = 4): Rule {
 // ---------------------------------------------------------------------------
 // Global rules — need to see across slots. Each supplies a monotone lower bound.
 // ---------------------------------------------------------------------------
-
-/** Tight bound: coverage only ever grows, so the running excess is already unavoidable. */
-export function overCoverageRule(weight = 1): Rule {
-  return {
-    id: 'overCoverage',
-    label: 'Staffed hours above the required minimum',
-    weight,
-    lowerBound: (state) => state.overCoverageHours,
-    final: (indices, ctx) => {
-      const coverage = coverageOf(indices, ctx)
-      let total = 0
-      for (let i = 0; i < WEEK_HOURS; i++) {
-        total += Math.max(0, coverage[i] - ctx.config.minCoverage[i])
-      }
-      return total
-    },
-  }
-}
 
 /**
  * Weak early, tightening as capacity drains: the shortfall only becomes unavoidable once an
@@ -302,7 +269,6 @@ export function defaultRules(): Rule[] {
     nonPreferredHourRule(),
     splitShiftRule(),
     shortShiftRule(),
-    overCoverageRule(),
     underTargetHoursRule(),
     overTargetHoursRule(),
     consecutiveDaysRule(),

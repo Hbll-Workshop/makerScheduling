@@ -1,5 +1,5 @@
 import { fmtHourRange } from './config'
-import { buildProblemContext, pinnedMask } from './patterns'
+import { buildProblemContext, coverageCap, demandMask as hoursNeeded, enumerateDayPatterns, pinnedMask } from './patterns'
 import { solve } from './search/solver'
 import {
   Availability,
@@ -18,8 +18,9 @@ import {
  * Explains, in plain words, why no schedule exists.
  *
  * {@link import('./config').validateProblem} catches the obvious contradictions before a search.
- * What remains is subtler: enough people are *available*, yet the shift rules, pins and weekly
- * limits leave no way to combine them. Every message returned here is a proof, not a guess: each
+ * What remains is subtler: enough people are *available*, yet the shift rules, pins, weekly
+ * limits and the headcount cap (no hour gets more people than it asks for) leave no way to
+ * combine them. Every message returned here is a proof, not a guess: each
  * names a part of the week that cannot be staffed whatever else is decided.
  *
  * Checks run cheapest first, and each stage only runs if the earlier ones found nothing:
@@ -208,6 +209,11 @@ function blockedReason(employee: Employee, config: ScheduleConfig, day: number, 
     }
   }
   if (pinnedMask(employee, day) !== 0) return `their must-work hours that day leave no legal shift that also covers it`
+  const needed = hoursNeeded(config, day)
+  const shapes = enumerateDayPatterns(employee, day, config).filter((p) => p.mask & (1 << hour))
+  if (shapes.length > 0 && shapes.every((p) => p.mask & ~needed)) {
+    return `every shift that covers it would also run into hours that need nobody, and nobody is put on when they aren't needed`
+  }
   return `no shift within the shift rules (${shiftLimits(config)}) covers it`
 }
 
@@ -223,6 +229,10 @@ function dayAlone(employees: Employee[], config: ScheduleConfig, day: number, fr
   if (left <= 0) return 'unknown'
   const minCoverage = new Uint8Array(WEEK_HOURS)
   for (let hour = from; hour < to; hour++) minCoverage[slotIndex(day, hour)] = config.minCoverage[slotIndex(day, hour)]
+  // Hours outside [from, to) need nobody but may still be worked up to their usual cap, so this
+  // stays a relaxation of the real day rather than forbidding work there.
+  const maxCoverage = new Uint8Array(WEEK_HOURS)
+  for (let hour = 0; hour < HOURS_PER_DAY; hour++) maxCoverage[slotIndex(day, hour)] = coverageCap(config)[slotIndex(day, hour)]
   const operatingHours = config.operatingHours.map((w, d) => (d === day ? w : null))
   // Pins on other days would demand shifts on a closed day; they don't bear on this one.
   const dayEmployees = employees.map((e) => {
@@ -232,7 +242,7 @@ function dayAlone(employees: Employee[], config: ScheduleConfig, day: number, fr
     return { ...e, pinned }
   })
   try {
-    const { schedules, report } = solve(dayEmployees, { ...config, operatingHours, minCoverage }, {
+    const { schedules, report } = solve(dayEmployees, { ...config, operatingHours, minCoverage, maxCoverage }, {
       rules: [],
       threshold: -Infinity,
       maxResults: 1,
@@ -289,8 +299,9 @@ function explainDay(employees: Employee[], config: ScheduleConfig, ctx: ProblemC
     .filter((x): x is string => x !== null)
 
   return (
-    `${DAY_NAMES[day]} ${fmtHourRange(from, to)} can't be covered: it needs ${asking}, but the shifts people can ` +
-    `work don't fit together to cover it (shifts are ${shiftLimits(config)}). ` +
+    `${DAY_NAMES[day]} ${fmtHourRange(from, to)} can't be covered: it needs exactly ${asking}, but the shifts people ` +
+    `can work don't fit together to cover it without putting more people on than an hour needs (shifts are ` +
+    `${shiftLimits(config)}). ` +
     (available.length ? `Available then: ${available.join('; ')}.` : 'Nobody is available then.')
   )
 }

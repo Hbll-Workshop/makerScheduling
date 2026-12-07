@@ -1,5 +1,5 @@
 import { validateProblem } from '../config'
-import { buildProblemContext } from '../patterns'
+import { buildProblemContext, coverageCap } from '../patterns'
 import { formatReport, TopKSchedules, type SearchReport, type StopReason } from '../report'
 import { defaultRules } from '../rules/builtins'
 import { makeRng } from '../random'
@@ -87,12 +87,14 @@ export interface SolveResult {
 /**
  * Enumerates schedules by branch-and-bound over per-(employee, day) shift patterns.
  *
- * Three prunes, in increasing order of subtlety:
+ * Four prunes, in increasing order of subtlety:
  *
  *  1. **Weekly hours** — assigning this pattern would break a hard `maxWeeklyHours` cap.
- *  2. **Coverage reachability** — some hour can no longer reach its minimum headcount from the
+ *  2. **Over-staffing** — the pattern works an hour that already has everyone it needs. Coverage
+ *     is a cap as well as a minimum: every hour finishes with exactly the headcount it asks for.
+ *  3. **Coverage reachability** — some hour can no longer reach its minimum headcount from the
  *     employees still undecided. Always valid; needs no reasoning about scores.
- *  3. **Score bound** — no completion of this branch can reach the threshold. Valid because
+ *  4. **Score bound** — no completion of this branch can reach the threshold. Valid because
  *     rules only subtract, so the node's score is a ceiling for everything beneath it.
  */
 export function solve(
@@ -133,6 +135,7 @@ function searchOnce(ctx: ProblemContext, options: SolveOptions, results: TopKSch
   const order = buildSlotOrder(ctx, ordering, rng)
   const valueOrder = buildValueOrder(ctx, ruleSet, rng)
   const state = createState(ctx, order, ruleSet.localPenaltyTable)
+  const cap = coverageCap(ctx.config)
 
   // Reusable per-depth buffers for the coverage-aware candidate ranking, so ordering
   // candidates at every node costs no allocation.
@@ -226,7 +229,9 @@ function searchOnce(ctx: ProblemContext, options: SolveOptions, results: TopKSch
     const employee = Math.floor(slot / DAYS_PER_WEEK)
     const maxWeekly = ctx.employees[employee].maxWeeklyHours
     const patterns = ctx.patterns[slot]
-    const candidates = rankCandidates(state, slot, valueOrder[slot], scratch[state.depth])
+    const room = roomMask(state, slot, cap)
+    const short = cap === ctx.config.minCoverage ? room : roomMask(state, slot, ctx.config.minCoverage)
+    const candidates = rankCandidates(state, slot, short, valueOrder[slot], scratch[state.depth])
 
     for (let i = 0; i < candidates.length; i++) {
       if (stopped) return
@@ -234,6 +239,10 @@ function searchOnce(ctx: ProblemContext, options: SolveOptions, results: TopKSch
 
       if (state.employeeHours[employee] + patterns[patternIndex].hours > maxWeekly) {
         prunedByHours++
+        continue
+      }
+      if ((patterns[patternIndex].mask & ~room) !== 0) {
+        prunedByCoverage++
         continue
       }
 
@@ -445,6 +454,20 @@ const bucketOffsets = new Int32Array(GAIN_BUCKETS)
 const candidateGain = new Int32Array(1024)
 
 /**
+ * Hours on this slot's day whose headcount is still below `limit`. With the headcount cap, these
+ * are the only hours anyone may be added to; with `minCoverage`, the hours still understaffed.
+ */
+function roomMask(state: SearchState, slot: number, limit: Uint8Array): number {
+  const dayBase = (slot % DAYS_PER_WEEK) * HOURS_PER_DAY
+  let mask = 0
+  for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
+    const idx = dayBase + hour
+    if (state.coverage[idx] < limit[idx]) mask |= 1 << hour
+  }
+  return mask
+}
+
+/**
  * Orders this slot's candidate patterns by how many still-understaffed hours they would fill,
  * most first, falling back to the static cheapest-penalty order within each tier.
  *
@@ -459,22 +482,14 @@ const candidateGain = new Int32Array(1024)
 function rankCandidates(
   state: SearchState,
   slot: number,
+  deficitMask: number,
   staticOrder: Int32Array,
   out: Int32Array,
 ): Int32Array {
-  const { ctx } = state
-  const day = slot % DAYS_PER_WEEK
-  const dayBase = day * HOURS_PER_DAY
-
-  let deficitMask = 0
-  for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
-    const idx = dayBase + hour
-    if (state.coverage[idx] < ctx.config.minCoverage[idx]) deficitMask |= 1 << hour
-  }
   // Nothing left to cover today: the static cheapest-first order is already what we want.
   if (deficitMask === 0) return staticOrder
 
-  const patterns = ctx.patterns[slot]
+  const patterns = state.ctx.patterns[slot]
   const n = staticOrder.length
   const gains = n <= candidateGain.length ? candidateGain : new Int32Array(n)
 

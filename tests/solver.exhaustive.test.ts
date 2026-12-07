@@ -6,7 +6,6 @@ import {
   defaultRules,
   evenDistributionRule,
   nonPreferredHourRule,
-  overCoverageRule,
   overTargetHoursRule,
   shortShiftRule,
   splitShiftRule,
@@ -53,8 +52,8 @@ describe('branch-and-bound matches exhaustive enumeration', () => {
       thresholds: [-Infinity, 0, 50, 70, 76, 80, 81, 1000],
     },
     {
-      name: 'coverage cost only',
-      rules: () => [overCoverageRule(4)],
+      name: 'hours targets only',
+      rules: () => [underTargetHoursRule(4), overTargetHoursRule(3)],
       thresholds: [-Infinity, 60, 88, 100],
     },
     {
@@ -73,7 +72,6 @@ describe('branch-and-bound matches exhaustive enumeration', () => {
         nonPreferredHourRule(3),
         splitShiftRule(1),
         shortShiftRule(5, 3),
-        overCoverageRule(2),
         underTargetHoursRule(6),
         overTargetHoursRule(1),
         consecutiveDaysRule(2),
@@ -84,7 +82,7 @@ describe('branch-and-bound matches exhaustive enumeration', () => {
     },
     {
       name: 'all weights zero (every valid schedule qualifies)',
-      rules: () => [nonPreferredHourRule(0), overCoverageRule(0), underTargetHoursRule(0)],
+      rules: () => [nonPreferredHourRule(0), overTargetHoursRule(0), underTargetHoursRule(0)],
       thresholds: [100],
     },
   ]

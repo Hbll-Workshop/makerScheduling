@@ -9,10 +9,10 @@ import { calibrate, solve } from '../src/core/search/solver'
 import { DAYS_PER_WEEK, HOURS_PER_DAY, WEEK_HOURS, slotIndex } from '../src/core/types'
 import { bruteForce, loadFixture, loadPinnedSmallCafe, makeRng } from './helpers'
 
-const THRESHOLD = 70
+const THRESHOLD = -Infinity
 
 for (const fixture of [
-  { name: 'small-cafe.json', load: () => loadFixture('small-cafe.json'), minHits: 100 },
+  { name: 'small-cafe.json', load: () => loadFixture('small-cafe.json'), minHits: 9 },
   { name: 'small-cafe.json with pins and time off', load: loadPinnedSmallCafe, minHits: 1 },
 ]) describe(`pruning never cuts off a qualifying schedule: ${fixture.name}`, () => {
   const { employees, config } = fixture.load()
@@ -43,6 +43,13 @@ for (const fixture of [
         expect(state.employeeHours[employee] + pattern.hours).toBeLessThanOrEqual(
           ctx.employees[employee].maxWeeklyHours,
         )
+
+        const day = slot % DAYS_PER_WEEK
+        for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
+          if (!(pattern.mask & (1 << hour))) continue
+          const idx = slotIndex(day, hour)
+          expect(state.coverage[idx]).toBeLessThan(ctx.config.minCoverage[idx])
+        }
 
         applyPattern(state, target[slot])
 
@@ -157,15 +164,15 @@ describe('budgets and reporting', () => {
   it('records dropped schedules rather than silently capping', () => {
     const small = loadFixture('small-cafe.json')
     const { schedules, report } = solve(small.employees, small.config, {
-      threshold: 70,
-      maxResults: 10,
+      threshold: -Infinity,
+      maxResults: 4,
       maxNodes: Infinity,
       maxMillis: Infinity,
     })
-    expect(schedules).toHaveLength(10)
+    expect(schedules).toHaveLength(4)
     expect(report.complete).toBe(true)
-    expect(report.schedulesFound).toBeGreaterThan(10)
-    expect(report.schedulesDropped).toBe(report.schedulesFound - 10)
+    expect(report.schedulesFound).toBeGreaterThan(4)
+    expect(report.schedulesDropped).toBe(report.schedulesFound - 4)
   })
 })
 

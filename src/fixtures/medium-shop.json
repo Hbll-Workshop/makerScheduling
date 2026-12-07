@@ -1,6 +1,6 @@
 {
   "name": "Medium Shop",
-  "threshold": -111,
+  "threshold": -20,
   "config": {
     "operatingHours": {
       "Mon": [8, 20],
