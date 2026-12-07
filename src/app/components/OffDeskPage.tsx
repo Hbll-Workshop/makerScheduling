@@ -1,17 +1,20 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
 import { Availability, DAY_NAMES, DAYS_PER_WEEK, HOURS_PER_DAY, slotIndex } from '../../core/types'
 import { colorSlots, personClass } from '../people'
 import {
   assignDesk,
   canPaintOffDesk,
+  canRestoreDeskShifts,
   clearOffDesk,
   clearPersonOffDesk,
   coverageGaps,
   eraseDeskHours,
   gapCandidates,
+  offDeskLostOnRestore,
   paintOffDesk,
   removeOffDeskShift,
+  restoreDeskShifts,
   savedRows,
   shiftHours,
   stillWantingHours,
@@ -74,6 +77,11 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
   const employee = row ? project.employees.find((e) => e.id === row.employeeId) : undefined
   const used = shiftHours(saved.offDesk)
   const gaps = coverageGaps(project, saved)
+  const restore = () => {
+    setTakenOff(new Set())
+    update(restoreDeskShifts)
+  }
+  const restoreButton = canRestoreDeskShifts(saved) && <RestoreDeskButton saved={saved} onRestore={restore} />
 
   const erase = (slot: number) => {
     if (!row) return
@@ -179,6 +187,7 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
                 />
               </div>
               <div className="toolbar-actions">
+                {restoreButton}
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
@@ -234,7 +243,7 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
       )}
 
       {/* Below the painter, never above it: appearing mid-stroke must not shift the grid under the pointer. */}
-      {gaps.length > 0 && <GapsCard project={project} update={update} saved={saved} gaps={gaps} takenOff={takenOff} />}
+      {gaps.length > 0 && <GapsCard project={project} update={update} saved={saved} gaps={gaps} takenOff={takenOff} restoreButton={restoreButton} />}
 
       <Card
         title="Everyone's off-desk hours"
@@ -313,12 +322,13 @@ interface GapsCardProps {
   saved: SavedSchedule
   gaps: CoverageGap[]
   takenOff: ReadonlySet<string>
+  restoreButton: ReactNode
 }
 
 /** Desk hours left short of their headcount, each with the best people to take them. */
-function GapsCard({ project, update, saved, gaps, takenOff }: GapsCardProps) {
+function GapsCard({ project, update, saved, gaps, takenOff, restoreButton }: GapsCardProps) {
   return (
-    <Callout tone="warning" title={`${gaps.length === 1 ? 'A stretch' : `${gaps.length} stretches`} of desk hours not covered`}>
+    <Callout tone="warning" title={`${gaps.length === 1 ? 'A stretch' : `${gaps.length} stretches`} of desk hours not covered`} actions={restoreButton || undefined}>
       <p className="hint">
         Erasing desk hours left these short of what Coverage asks for. Suggestions put people still below their target first,
         then those who prefer the hours.
@@ -371,5 +381,20 @@ function GapsCard({ project, update, saved, gaps, takenOff }: GapsCardProps) {
         })}
       </div>
     </Callout>
+  )
+}
+
+/** Puts the desk shifts back as generated, saying what happens to off-desk hours painted over them. */
+export function RestoreDeskButton({ saved, onRestore }: { saved: SavedSchedule; onRestore: () => void }) {
+  const lost = offDeskLostOnRestore(saved)
+  return (
+    <button
+      type="button"
+      className="btn btn--sm"
+      title={`Put every desk shift back as generated${lost ? `. Removes ${lost}h of off-desk hours painted over them.` : '.'}`}
+      onClick={onRestore}
+    >
+      <Icon name="undo" size={14} /> Undo desk changes
+    </button>
   )
 }

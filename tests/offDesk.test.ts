@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   addOffDeskShift,
   assignDesk,
+  canRestoreDeskShifts,
+  offDeskLostOnRestore,
+  restoreDeskShifts,
   coverageGaps,
   eraseDeskHours,
   gapCandidates,
@@ -197,6 +200,28 @@ describe('erasing desk hours and filling the gap', () => {
       { employeeId: 'ana', employeeName: 'Ana', day: 0, startHour: 9, endHour: 13 },
     ])
     expect(coverageGaps(p, p.saved!)).toEqual([{ day: 0, startHour: 13, endHour: 15, short: 1 }])
+  })
+
+  it('undoes every desk change at once, dropping only off-desk hours that now clash', () => {
+    const original = covered()
+    expect(canRestoreDeskShifts(original.saved!)).toBe(false)
+
+    let p = eraseDeskHours(original, 'ben', hours(0, 12, 15))
+    p = assignDesk(p, 'ana', { day: 0, startHour: 12, endHour: 13 })
+    p = paintOffDesk(p, 'ben', hours(0, 13, 15), true) // into hours Ben had at the desk
+    p = paintOffDesk(p, 'cleo', hours(1, 10, 12), true) // clear of every desk shift
+    expect(canRestoreDeskShifts(p.saved!)).toBe(true)
+    expect(offDeskLostOnRestore(p.saved!)).toBe(2)
+
+    // Survives a reload.
+    p = normaliseProject(JSON.parse(JSON.stringify(p)))!
+    const back = restoreDeskShifts(p)
+    expect(back.saved!.shifts).toEqual(original.saved!.shifts)
+    expect(back.saved!.edited).toBeUndefined()
+    expect(back.saved!.generated).toBeUndefined()
+    expect(back.saved!.offDesk).toEqual([{ employeeId: 'cleo', employeeName: 'Cleo', day: 1, startHour: 10, endHour: 12 }])
+    expect(canRestoreDeskShifts(back.saved!)).toBe(false)
+    expect(restoreDeskShifts(original)).toBe(original)
   })
 
   it('never suggests someone already working those hours or over their weekly maximum', () => {

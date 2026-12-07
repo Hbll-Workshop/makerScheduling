@@ -49,6 +49,11 @@ export interface SavedSchedule {
   score: number
   /** True once desk shifts were changed by hand on the Off-desk step, so `score` no longer applies. */
   edited?: boolean
+  /**
+   * The desk shifts as generated, kept from the first hand edit on so {@link restoreDeskShifts} can
+   * put them back. Absent until desk shifts are edited.
+   */
+  generated?: SavedShift[]
   /** Everyone on the schedule when it was saved, in roster order — including anyone with no shifts. */
   team: SavedMember[]
   shifts: SavedShift[]
@@ -519,8 +524,35 @@ function withDeskMasks(project: Project, member: SavedMember, masks: readonly nu
   return withSaved(project, (s) => ({
     ...s,
     edited: true,
+    generated: s.generated ?? (s.edited ? undefined : s.shifts.map((x) => ({ ...x }))),
     shifts: sortShifts([...s.shifts.filter((x) => x.employeeId !== member.employeeId), ...mine]),
   }))
+}
+
+/** Whether {@link restoreDeskShifts} has generated desk shifts to put back. */
+export function canRestoreDeskShifts(saved: SavedSchedule): boolean {
+  return saved.edited === true && saved.generated !== undefined
+}
+
+/**
+ * Undoes every hand edit to the desk shifts, putting back the shifts as generated. Off-desk hours
+ * that would now overlap a desk shift (painted into hours that had been erased) are removed.
+ */
+export function restoreDeskShifts(project: Project): Project {
+  const saved = project.saved
+  if (!saved || !canRestoreDeskShifts(saved)) return project
+  const { edited: _edited, generated, ...rest } = saved
+  const shifts = generated!.map((x) => ({ ...x }))
+  const restored: SavedSchedule = { ...rest, shifts, offDesk: [] }
+  const offDesk = saved.offDesk.filter((s) => offDeskConflict(restored, s) === null)
+  return { ...project, saved: { ...restored, offDesk } }
+}
+
+/** Off-desk hours {@link restoreDeskShifts} would remove, because they overlap a desk shift it restores. */
+export function offDeskLostOnRestore(saved: SavedSchedule): number {
+  if (!canRestoreDeskShifts(saved)) return 0
+  const restored: SavedSchedule = { ...saved, shifts: saved.generated!, offDesk: [] }
+  return shiftHours(saved.offDesk.filter((s) => offDeskConflict(restored, s) !== null))
 }
 
 /**
@@ -722,10 +754,13 @@ function normaliseSaved(raw: unknown): SavedSchedule | null | undefined {
   const shifts = (entry.shifts ?? []).map((s: unknown) => normaliseShift(s, weekStart))
   const offDesk = (entry.offDesk ?? []).map((s: unknown) => normaliseShift(s, weekStart))
   if (!Array.isArray(entry.shifts) || shifts.includes(null) || offDesk.includes(null)) return undefined
+  // A damaged copy of the generated shifts only costs the restore button, not the schedule.
+  const generated = Array.isArray(entry.generated) ? entry.generated.map((s: unknown) => normaliseShift(s, weekStart)) : null
   return {
     savedAt: entry.savedAt,
     score: entry.score!,
     ...(entry.edited === true ? { edited: true } : {}),
+    ...(entry.edited === true && generated && !generated.includes(null) ? { generated: generated as SavedShift[] } : {}),
     team: entry.team.map(({ employeeId, employeeName, targetWeeklyHours }) => ({ employeeId, employeeName, targetWeeklyHours })),
     shifts: shifts as SavedShift[],
     offDesk: offDesk as SavedShift[],

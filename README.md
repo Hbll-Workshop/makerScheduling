@@ -156,7 +156,12 @@ weekly maximum and the daily-hours limit. People still below their weekly target
 those who marked all of those hours preferred, then whoever can cover the most of the stretch.
 Whoever was just erased from those hours isn't suggested back into them. Uncovered hours give the
 Off-desk step a warning mark and a warning on the Schedule page. Once desk shifts are changed by
-hand, the Schedule page says so in place of the solver's score. **Everyone's off-desk hours** lists each person's shifts, with × to remove
+hand, the Schedule page says so in place of the solver's score.
+
+**Undo desk changes** (in the painter's toolbar, on the uncovered-hours warning, and on the
+Schedule page) puts every desk shift back as generated, in one step. Off-desk hours painted into
+hours that had been erased are removed, since they'd now overlap a desk shift; the button's tooltip
+says how many. Undo/Redo in the top bar still step back through changes one at a time. **Everyone's off-desk hours** lists each person's shifts, with × to remove
 one and **Clear all**. The step gets its check mark once nobody is below target.
 
 Choosing a different schedule keeps the off-desk hours already entered, except any the new desk

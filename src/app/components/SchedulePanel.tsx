@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { fmtHourRange } from '../../core/config'
 import { DAY_NAMES } from '../../core/types'
 import { downloadFile } from '../download'
-import { blockOf, coverageGaps, removeSavedSchedule, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
+import { blockOf, canRestoreDeskShifts, coverageGaps, removeSavedSchedule, restoreDeskShifts, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
 import type { Route } from '../routes'
 import { scheduleFileName, shiftListCsv, weekGridCsv } from '../scheduleCsv'
 import { colorSlots } from '../people'
+import { RestoreDeskButton } from './OffDeskPage'
 import { ScheduleShifts } from './ScheduleShifts'
 import { Callout } from './ui/Callout'
 import { Card } from './ui/Card'
@@ -86,6 +87,7 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
           <span className="hint">Want a different one?</span>
           <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'generate' })}>Generate again</button>
           <button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'off-desk' })}>Edit off-desk hours</button>
+          {canRestoreDeskShifts(saved) && <RestoreDeskButton saved={saved} onRestore={() => update(restoreDeskShifts)} />}
           <span className="spacer" />
           <button type="button" className="btn btn--ghost btn--sm btn--danger" onClick={() => setRemoving(true)}>
             <Icon name="trash" size={14} /> Remove
