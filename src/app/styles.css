@@ -51,6 +51,22 @@
   --person-6: #008300;
   --person-7: #4a3aa7;
   --person-8: #e34948;
+  --person-9: #0097a7;
+  --person-10: #9c27b0;
+  --person-11: #a1887f;
+  --person-12: #b5c21b;
+  --person-13: #ad1457;
+  --person-14: #00695c;
+  --person-15: #607d8b;
+  --person-16: #b8860b;
+  --person-17: #283593;
+  --person-18: #7cb342;
+  --person-19: #ffb74d;
+  --person-20: #4dd0e1;
+  --person-21: #ba68c8;
+  --person-22: #795548;
+  --person-23: #827717;
+  --person-24: #f48fb1;
 
   --s-1: 4px;
   --s-2: 8px;
@@ -130,6 +146,22 @@
   --person-6: #008300;
   --person-7: #9085e9;
   --person-8: #e66767;
+  --person-9: #00acc1;
+  --person-10: #b44fc7;
+  --person-11: #a1887f;
+  --person-12: #b5c21b;
+  --person-13: #e0417a;
+  --person-14: #26a69a;
+  --person-15: #78909c;
+  --person-16: #c9a227;
+  --person-17: #6573d1;
+  --person-18: #7cb342;
+  --person-19: #ffb74d;
+  --person-20: #4dd0e1;
+  --person-21: #ba68c8;
+  --person-22: #a07a6c;
+  --person-23: #afb42b;
+  --person-24: #f48fb1;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
@@ -684,9 +716,25 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
 .person-6 { --person: var(--person-6); --person-ink: #ffffff; }
 .person-7 { --person: var(--person-7); --person-ink: #ffffff; }
 .person-8 { --person: var(--person-8); --person-ink: #0b0b0b; }
-[data-theme='dark'] :is(.person-1, .person-7) { --person-ink: #0b0b0b; }
+.person-9 { --person: var(--person-9); --person-ink: #0b0b0b; }
+.person-10 { --person: var(--person-10); --person-ink: #ffffff; }
+.person-11 { --person: var(--person-11); --person-ink: #0b0b0b; }
+.person-12 { --person: var(--person-12); --person-ink: #0b0b0b; }
+.person-13 { --person: var(--person-13); --person-ink: #ffffff; }
+.person-14 { --person: var(--person-14); --person-ink: #ffffff; }
+.person-15 { --person: var(--person-15); --person-ink: #ffffff; }
+.person-16 { --person: var(--person-16); --person-ink: #0b0b0b; }
+.person-17 { --person: var(--person-17); --person-ink: #ffffff; }
+.person-18 { --person: var(--person-18); --person-ink: #0b0b0b; }
+.person-19 { --person: var(--person-19); --person-ink: #0b0b0b; }
+.person-20 { --person: var(--person-20); --person-ink: #0b0b0b; }
+.person-21 { --person: var(--person-21); --person-ink: #0b0b0b; }
+.person-22 { --person: var(--person-22); --person-ink: #ffffff; }
+.person-23 { --person: var(--person-23); --person-ink: #ffffff; }
+.person-24 { --person: var(--person-24); --person-ink: #0b0b0b; }
+[data-theme='dark'] :is(.person-1, .person-7, .person-13, .person-14, .person-15, .person-22, .person-23) { --person-ink: #0b0b0b; }
 .swatch[class*='person-'] { background-color: var(--person); }
-/* The ninth person onwards: the same hues again, striped. */
+/* Past the 24th person: the same hues again, striped. */
 .person-alt {
   background-image: repeating-linear-gradient(45deg, transparent 0 4px, color-mix(in srgb, var(--person-ink) 45%, transparent) 4px 6px);
 }
@@ -769,8 +817,26 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
   background-image: repeating-linear-gradient(45deg, transparent 0 5px, color-mix(in srgb, var(--person) 14%, transparent) 5px 7px);
 }
 
-.free-chip { font: inherit; cursor: pointer; color: inherit; }
-.free-chip:hover { border-color: var(--text-3); background: var(--surface-2); }
+.link-button { padding: 0; border: none; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.link-button:hover { text-decoration: underline; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* The off-desk painter: one person's week. */
+/* Desk: the person's colour, solid. Off desk: a pale tint of it, outlined, so it never reads as a
+   not-preferred stripe even for an orange person. Both are also labelled in the cell. */
+.week-cell.od-desk, .week-cell.od-off { font-size: 10.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.od-desk { background: var(--person); background-image: none; color: var(--person-ink); }
+.od-off {
+  background: color-mix(in srgb, var(--person) 30%, var(--surface)); background-image: none;
+  box-shadow: inset 0 0 0 2px var(--person);
+  color: color-mix(in srgb, var(--person) 60%, var(--text));
+}
+.od-free { background: color-mix(in srgb, var(--avail-preferred) 10%, var(--surface)); }
+.od-free-np {
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--avail-not-preferred) 22%, var(--surface)) 0 5px,
+    var(--surface) 5px 8px);
+}
+.swatch.od-free { box-shadow: inset 0 0 0 1px var(--border); }
 .off-desk-remove { margin-left: 2px; padding: 0 2px; border: none; background: none; cursor: pointer; color: var(--text-3); vertical-align: middle; line-height: 1; }
 .off-desk-remove:hover { color: var(--text); }
 .off-desk-chips { display: flex; flex-wrap: wrap; gap: 4px; }

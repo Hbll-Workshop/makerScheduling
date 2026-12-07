@@ -29,6 +29,9 @@ foot of each step move along, and a step gets a check mark once it's done.
    person's own page, which has two tabs:
    - **Details** — name, target and maximum weekly hours, on the schedule or not, duplicate, delete.
    - **Availability** — paint their week as preferred, not preferred, or unavailable.
+
+   Each person has their own colour throughout the app: 24 distinct colours, repeating with a
+   stripe only past the 24th person.
 2. **Coverage** — how many people you need each hour. Pick a number and drag
    across the grid; **Closed** (0) marks hours nobody is needed. The number is exact: schedules
    never put more people on an hour than it asks for. Opening hours follow from it: each
@@ -39,9 +42,9 @@ foot of each step move along, and a step gets a check mark once it's done.
    staffing by hour, then choose **Use this schedule**. Shifts show as a **Timeline** (hours
    across the top, one bar per shift in that person's colour) or as a **Table** of people by day. Under **Advanced**, the original mode keeps
    every schedule above a minimum score, with **Find achievable score** to pick that minimum.
-4. **Off-desk** — add off-desk hours by hand around the chosen desk schedule. It lists everyone
-   still below their weekly target, how many hours they want, and when they're free; click a free
-   time to fill in the form. See [Off-desk hours](#off-desk-hours).
+4. **Off-desk** — paint off-desk hours onto each person's week around the chosen desk schedule,
+   the same way as availability. It lists everyone still below their weekly target and how many
+   hours they want. See [Off-desk hours](#off-desk-hours).
 5. **Schedule** — the saved weekly schedule, off-desk hours included, and **Download CSV** (a week
    grid with one row per person and a column per weekday, or a shift list with one row per shift).
 
@@ -137,12 +140,13 @@ There are two kinds of shift. **Desk** shifts are what Generate builds to meet c
 never count toward coverage.
 
 The step's **Still want hours** card lists everyone whose desk and off-desk hours together are
-below their weekly target, with how many hours they still want and when they're free (available,
-and not already at the desk or off desk). Clicking a free time fills in the form, capped at the
-hours they want and the longest-shift limit. The **Off-desk shifts** card shows everyone's shifts:
-remove one with its ×, add one by person, day and time, or **Clear all**. An off-desk shift may not
-overlap that person's desk shifts or other off-desk shifts, and the form warns when one would take
-someone past their target. The step gets its check mark once nobody is below target.
+below their weekly target, and how many hours they still want; **Paint hours** opens that person
+in the painter. **Paint off-desk hours** works like the Availability tab: choose someone, pick the
+**Off-desk** or **Erase** brush, then click or drag across their week. Their desk shifts show in
+their colour and hours they're unavailable are greyed out; neither can be painted. Free hours they
+marked not preferred are striped. Painted hours that touch join into one shift, and a whole stroke
+undoes in one step. **Everyone's off-desk hours** lists each person's shifts, with × to remove
+one and **Clear all**. The step gets its check mark once nobody is below target.
 
 Choosing a different schedule keeps the off-desk hours already entered, except any the new desk
 shifts overlap. Off-desk shifts show dotted and hatched in the calendar and are marked in both CSVs

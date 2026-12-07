@@ -429,32 +429,6 @@ export function stillWantingHours(saved: SavedSchedule): WantingRow[] {
     .map((row) => ({ ...row, wants: row.targetWeeklyHours - row.hours }))
 }
 
-/**
- * When someone could take an off-desk shift: runs of hours they're available (by their current
- * availability) and not already working, desk or off-desk. Empty for anyone no longer on the roster.
- */
-export function freeTimes(project: Project, saved: SavedSchedule, employeeId: string): ShiftBlock[] {
-  const employee = project.employees.find((e) => e.id === employeeId)
-  if (!employee) return []
-  const busy = [...saved.shifts, ...saved.offDesk].filter((s) => s.employeeId === employeeId)
-  const free = (day: number, hour: number) =>
-    employee.availability[slotIndex(day, hour)] !== Availability.Unavailable &&
-    !busy.some((s) => s.day === day && hour >= s.startHour && hour < s.endHour)
-  const runs: ShiftBlock[] = []
-  for (let day = 0; day < DAYS_PER_WEEK; day++) {
-    let start = -1
-    for (let hour = 0; hour <= HOURS_PER_DAY; hour++) {
-      const open = hour < HOURS_PER_DAY && free(day, hour)
-      if (open && start < 0) start = hour
-      if (!open && start >= 0) {
-        runs.push({ day, startHour: start, endHour: hour })
-        start = -1
-      }
-    }
-  }
-  return runs
-}
-
 // ---------------------------------------------------------------------------
 // Off-desk hours on the saved schedule.
 // ---------------------------------------------------------------------------
@@ -482,6 +456,49 @@ export function offDeskConflict(saved: SavedSchedule, shift: Omit<SavedShift, 'e
 export function addOffDeskShift(project: Project, shift: SavedShift): Project {
   if (!project.saved || offDeskConflict(project.saved, shift) !== null) return project
   return withSaved(project, (s) => ({ ...s, offDesk: sortShifts([...s.offDesk, { ...shift }]) }))
+}
+
+/**
+ * Paints off-desk hours for one person, the way availability is painted: `on` adds the listed
+ * week-hours (`slotIndex(day, hour)`), off removes them. Hours at the desk are left alone. Their
+ * off-desk hours are then stored as one shift per unbroken run of hours each day.
+ */
+export function paintOffDesk(project: Project, employeeId: string, slots: Iterable<number>, on: boolean): Project {
+  const saved = project.saved
+  const member = saved?.team.find((m) => m.employeeId === employeeId)
+  if (!saved || !member) return project
+  const hours = new Array<number>(DAYS_PER_WEEK).fill(0)
+  const desk = new Array<number>(DAYS_PER_WEEK).fill(0)
+  const mark = (masks: number[], s: SavedShift) => {
+    for (let h = s.startHour; h < s.endHour; h++) masks[s.day] |= 1 << h
+  }
+  for (const s of saved.offDesk) if (s.employeeId === employeeId) mark(hours, s)
+  for (const s of saved.shifts) if (s.employeeId === employeeId) mark(desk, s)
+  const before = hours.join()
+  for (const slot of slots) {
+    const day = Math.floor(slot / HOURS_PER_DAY)
+    const bit = 1 << (slot % HOURS_PER_DAY)
+    if (day < 0 || day >= DAYS_PER_WEEK || desk[day] & bit) continue
+    hours[day] = on ? hours[day] | bit : hours[day] & ~bit
+  }
+  if (hours.join() === before) return project
+
+  const mine: SavedShift[] = []
+  for (let day = 0; day < DAYS_PER_WEEK; day++) {
+    for (let h = 0; h < HOURS_PER_DAY; h++) {
+      if (!(hours[day] & (1 << h))) continue
+      let end = h
+      while (end < HOURS_PER_DAY && hours[day] & (1 << end)) end++
+      mine.push({ employeeId, employeeName: member.employeeName, day, startHour: h, endHour: end })
+      h = end
+    }
+  }
+  return withSaved(project, (s) => ({ ...s, offDesk: sortShifts([...s.offDesk.filter((x) => x.employeeId !== employeeId), ...mine]) }))
+}
+
+/** Removes every off-desk shift of one person. */
+export function clearPersonOffDesk(project: Project, employeeId: string): Project {
+  return withSaved(project, (s) => ({ ...s, offDesk: s.offDesk.filter((x) => x.employeeId !== employeeId) }))
 }
 
 /** Removes the off-desk shift starting at `startHour` on `day` for that person. */

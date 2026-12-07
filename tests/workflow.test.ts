@@ -287,9 +287,10 @@ describe('person colours', () => {
 
   it('reuses the eight hues with a stripe from the ninth person on', () => {
     expect(personClass(0)).toBe('person-1')
-    expect(personClass(7)).toBe('person-8')
-    expect(personClass(8)).toBe('person-1 person-alt')
-    expect(personClass(16)).toBe('person-1')
+    expect(personClass(8)).toBe('person-9')
+    expect(personClass(23)).toBe('person-24')
+    expect(personClass(24)).toBe('person-1 person-alt')
+    expect(personClass(48)).toBe('person-1')
   })
 })
 

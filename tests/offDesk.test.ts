@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   addOffDeskShift,
   clearOffDesk,
-  freeTimes,
+  clearPersonOffDesk,
   normaliseProject,
   offDeskConflict,
+  paintOffDesk,
   projectFromScenario,
   removeOffDeskShift,
   saveSchedule,
@@ -12,7 +13,7 @@ import {
   type Project,
 } from '../src/app/project'
 import { stepStates } from '../src/app/steps'
-import type { Schedule } from '../src/core/types'
+import { slotIndex, type Schedule } from '../src/core/types'
 import { loadFixture } from './helpers'
 
 // ---------------------------------------------------------------------------
@@ -52,21 +53,27 @@ describe('off-desk hours on the saved schedule', () => {
     expect(stepStates(p, false)['off-desk']).toBe('done')
   })
 
-  it('offers free times: available and not already working', () => {
+  it('paints hours on and off, joining touching hours into one shift and skipping desk hours', () => {
     let p = cafe()
     p = saveSchedule(p, p, schedule())
-    // Ana is available Mon 9–3 and Tue 9–1, and at the desk Mon 9–1.
-    expect(freeTimes(p, p.saved!, 'ana')).toEqual([
-      { day: 0, startHour: 13, endHour: 15 },
-      { day: 1, startHour: 9, endHour: 13 },
-    ])
-    p = addOffDeskShift(p, { employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 10, endHour: 12 })
-    expect(freeTimes(p, p.saved!, 'ana')).toEqual([
-      { day: 0, startHour: 13, endHour: 15 },
-      { day: 1, startHour: 9, endHour: 10 },
-      { day: 1, startHour: 12, endHour: 13 },
-    ])
-    expect(freeTimes(p, p.saved!, 'nobody')).toEqual([])
+    const hours = (day: number, from: number, to: number) => Array.from({ length: to - from }, (_, i) => slotIndex(day, from + i))
+
+    // Ana is at the desk Mon 9–1; painting Mon 11am–3pm only takes the free 1–3pm.
+    p = paintOffDesk(p, 'ana', hours(0, 11, 15), true)
+    expect(p.saved!.offDesk).toEqual([{ employeeId: 'ana', employeeName: 'Ana', day: 0, startHour: 13, endHour: 15 }])
+
+    // Separate strokes that touch become one shift; erasing the middle splits it.
+    p = paintOffDesk(p, 'ana', hours(1, 9, 10), true)
+    p = paintOffDesk(p, 'ana', hours(1, 10, 12), true)
+    expect(p.saved!.offDesk.filter((s) => s.day === 1)).toEqual([{ employeeId: 'ana', employeeName: 'Ana', day: 1, startHour: 9, endHour: 12 }])
+    p = paintOffDesk(p, 'ana', hours(1, 10, 11), false)
+    expect(p.saved!.offDesk.filter((s) => s.day === 1).map((s) => [s.startHour, s.endHour])).toEqual([[9, 10], [11, 12]])
+
+    // Other people are untouched, and painting what's already there changes nothing.
+    p = paintOffDesk(p, 'cleo', hours(1, 10, 12), true)
+    expect(paintOffDesk(p, 'ana', hours(0, 13, 15), true)).toBe(p)
+    expect(paintOffDesk(p, 'nobody', hours(2, 9, 12), true)).toBe(p)
+    expect(clearPersonOffDesk(p, 'ana').saved!.offDesk.map((s) => s.employeeId)).toEqual(['cleo'])
   })
 
   it('adds, refuses overlaps, removes and clears', () => {

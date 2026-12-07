@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
-import { DAY_NAMES, HOURS_PER_DAY, type ShiftBlock } from '../../core/types'
+import { Availability, DAY_NAMES, DAYS_PER_WEEK, HOURS_PER_DAY, slotIndex } from '../../core/types'
+import { colorSlots, personClass } from '../people'
 import {
-  addOffDeskShift,
   clearOffDesk,
-  freeTimes,
-  offDeskConflict,
+  clearPersonOffDesk,
+  paintOffDesk,
   removeOffDeskShift,
   savedRows,
   shiftHours,
@@ -13,10 +13,13 @@ import {
   visibleHours,
   type Project,
   type ProjectUpdate,
+  type SavedShift,
 } from '../project'
 import type { Route } from '../routes'
 import { Card } from './ui/Card'
 import { Icon } from './ui/Icon'
+import { Segmented } from './ui/Segmented'
+import { WeekGrid } from './WeekGrid'
 
 interface OffDeskPageProps {
   project: Project
@@ -24,37 +27,24 @@ interface OffDeskPageProps {
   navigate: (route: Route) => void
 }
 
-const when = (b: ShiftBlock) => `${DAY_NAMES[b.day]} ${fmtHourRange(b.startHour, b.endHour)}`
+type Brush = 'paint' | 'erase'
 
-/** The start of a free stretch, no longer than the hours still wanted or the longest shift. */
-const fitted = (wants: number, b: ShiftBlock, maxShiftLength: number): ShiftBlock => ({
-  day: b.day,
-  startHour: b.startHour,
-  endHour: Math.min(b.endHour, b.startHour + Math.max(1, Math.min(wants, maxShiftLength))),
-})
+const when = (s: SavedShift) => `${DAY_NAMES[s.day]} ${fmtHourRange(s.startHour, s.endHour)}`
+const covers = (shifts: readonly SavedShift[], day: number, hour: number) =>
+  shifts.some((s) => s.day === day && hour >= s.startHour && hour < s.endHour)
 
 /**
- * The Off-desk step: paid hours away from the desk, added by hand after a desk schedule is chosen.
- * Shows who is still below their weekly target and when they're free, so the hours go where wanted.
+ * The Off-desk step: paid hours away from the desk, painted by hand onto each person's week after a
+ * desk schedule is chosen, the same way availability is painted. Lists who is still below their
+ * weekly target so the hours go where they're wanted.
  */
 export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
   const saved = project.saved
   const rows = saved ? savedRows(saved) : []
   const wanting = saved ? stillWantingHours(saved) : []
-
-  // The form opens on the first free time of the first person still wanting hours, if there is one.
-  const [initial] = useState(() => {
-    const { from } = visibleHours(project)
-    const first = wanting[0]
-    const free = first && saved ? freeTimes(project, saved, first.employeeId)[0] : undefined
-    if (first && free) return { employeeId: first.employeeId, ...fitted(first.wants, free, project.shiftRules.maxShiftLength) }
-    return { employeeId: rows[0]?.employeeId ?? '', day: 0, startHour: from, endHour: Math.min(from + 3, HOURS_PER_DAY) }
-  })
-  const [employeeId, setEmployeeId] = useState(initial.employeeId)
-  const [day, setDay] = useState(initial.day)
-  const [startHour, setStartHour] = useState(initial.startHour)
-  const [endHour, setEndHour] = useState(initial.endHour)
-  const form = useRef<HTMLDivElement>(null)
+  const [chosen, setChosen] = useState(() => wanting[0]?.employeeId ?? rows[0]?.employeeId ?? '')
+  const [brush, setBrush] = useState<Brush>('paint')
+  const painter = useRef<HTMLDivElement>(null)
 
   if (!saved) {
     return (
@@ -68,28 +58,37 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
     )
   }
 
-  const member = rows.find((r) => r.employeeId === employeeId)
-  const draft = { employeeId, day, startHour, endHour }
-  const conflict = member ? offDeskConflict(saved, draft) : 'Choose someone.'
-  const length = endHour - startHour
-  const overTarget = member && conflict === null ? member.hours + length - member.targetWeeklyHours : 0
+  const slots = colorSlots(project, saved.team.map((m) => m.employeeId))
+  const rowIndex = Math.max(0, rows.findIndex((r) => r.employeeId === chosen))
+  const row = rows[rowIndex]
+  const employee = row ? project.employees.find((e) => e.id === row.employeeId) : undefined
   const used = shiftHours(saved.offDesk)
 
-  /** Fills the form with a free stretch. */
-  const pick = (id: string, wants: number, b: ShiftBlock) => {
-    const shift = fitted(wants, b, project.shiftRules.maxShiftLength)
-    setEmployeeId(id)
-    setDay(shift.day)
-    setStartHour(shift.startHour)
-    setEndHour(shift.endHour)
-    form.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const choose = (id: string) => {
+    setChosen(id)
+    painter.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
+
+  // Opening hours, widened to any hour this person is available or already has off-desk work.
+  const shown = (() => {
+    let { from, to } = visibleHours(project)
+    for (let day = 0; day < DAYS_PER_WEEK; day++) {
+      for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
+        const free = employee && employee.availability[slotIndex(day, hour)] !== Availability.Unavailable
+        if (free || (row && covers(row.offDesk, day, hour))) {
+          from = Math.min(from, hour)
+          to = Math.max(to, hour + 1)
+        }
+      }
+    }
+    return { from, to }
+  })()
 
   return (
     <div className="stack">
       <Card
         title="Still want hours"
-        description="People whose desk and off-desk hours are below their weekly target. Pick a free time to fill in the form below."
+        description="People whose desk and off-desk hours are below their weekly target. Choose someone to paint their off-desk hours."
       >
         {wanting.length === 0 ? (
           <p className="hint">Everyone has reached their weekly target.</p>
@@ -100,52 +99,118 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
                 <tr>
                   <th scope="col">Employee</th>
                   <th scope="col" className="num">Has</th>
+                  <th scope="col" className="num">Target</th>
                   <th scope="col" className="num">Wants</th>
-                  <th scope="col">Free (available, not working)</th>
+                  <th scope="col"><span className="visually-hidden">Paint</span></th>
                 </tr>
               </thead>
               <tbody>
-                {wanting.map((row) => {
-                  const free = freeTimes(project, saved, row.employeeId)
-                  return (
-                    <tr key={row.employeeId}>
-                      <th scope="row">{row.employeeName}</th>
-                      <td className="num">
-                        <div>{row.hours}h</div>
-                        <div className="hours-target">target {row.targetWeeklyHours}</div>
-                      </td>
-                      <td className="num">{row.wants}h more</td>
-                      <td>
-                        {free.length === 0 ? (
-                          <span className="hint">No free available hours</span>
-                        ) : (
-                          <div className="off-desk-chips">
-                            {free.map((b) => (
-                              <button
-                                key={`${b.day}-${b.startHour}`}
-                                type="button"
-                                className="shift-chip free-chip"
-                                title={`Fill in an off-desk shift for ${row.employeeName} starting ${DAY_NAMES[b.day]} ${fmtHour(b.startHour)}`}
-                                onClick={() => pick(row.employeeId, row.wants, b)}
-                              >
-                                {when(b)}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
+                {wanting.map((w) => (
+                  <tr key={w.employeeId}>
+                    <th scope="row">{w.employeeName}</th>
+                    <td className="num">{w.hours}h</td>
+                    <td className="num">{w.targetWeeklyHours}h</td>
+                    <td className="num">{w.wants}h more</td>
+                    <td className="num">
+                      <button
+                        type="button"
+                        className={`btn btn--sm${w.employeeId === row?.employeeId ? ' is-active' : ''}`}
+                        aria-pressed={w.employeeId === row?.employeeId}
+                        onClick={() => choose(w.employeeId)}
+                      >
+                        <Icon name="brush" size={14} /> Paint hours
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
       </Card>
 
+      {row && (
+        <div ref={painter}>
+          <Card
+            title="Paint off-desk hours"
+            description="Choose someone, pick a brush, then click or drag across their week."
+            info="Desk shifts and hours they're unavailable can't be painted. Off-desk hours don't count toward coverage."
+          >
+            <div className="toolbar">
+              <div className="toolbar-group">
+                <span className="section-label">Employee</span>
+                <select aria-label="Employee" value={row.employeeId} onChange={(e) => setChosen(e.target.value)}>
+                  {rows.map((r) => (
+                    <option key={r.employeeId} value={r.employeeId}>{r.employeeName}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="toolbar-group">
+                <span className="section-label">Brush</span>
+                <Segmented
+                  label="Off-desk brush"
+                  value={brush}
+                  onChange={setBrush}
+                  options={[
+                    { value: 'paint', label: <><span className={`swatch od-off ${personClass(slots[rowIndex])}`} /> Off-desk</> },
+                    { value: 'erase', label: <><Icon name="x" size={12} /> Erase</> },
+                  ]}
+                />
+              </div>
+              <div className="toolbar-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  disabled={row.offDesk.length === 0}
+                  onClick={() => update((p) => clearPersonOffDesk(p, row.employeeId))}
+                >
+                  Clear {row.employeeName}'s off-desk
+                </button>
+              </div>
+            </div>
+
+            <p className="hint">
+              {row.employeeName}: {row.deskHours}h at the desk + {row.offDeskHours}h off desk = <strong>{row.hours}h</strong> of a{' '}
+              {row.targetWeeklyHours}h target
+              {row.hours < row.targetWeeklyHours
+                ? ` (${row.targetWeeklyHours - row.hours}h more wanted).`
+                : row.hours > row.targetWeeklyHours
+                  ? ` (${row.hours - row.targetWeeklyHours}h over).`
+                  : '.'}
+              {!employee && ' They are no longer on the team, so their availability is unknown.'}
+            </p>
+
+            <WeekGrid
+              label={`${row.employeeName} off-desk hours`}
+              hours={shown}
+              onPaint={(slot) => update((p) => paintOffDesk(p, row.employeeId, [slot], brush === 'paint'))}
+              describe={(_slot, day, hour) => {
+                const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
+                const person = personClass(slots[rowIndex])
+                if (covers(row.shifts, day, hour)) return { className: `od-desk ${person}`, text: 'Desk', title: `${at}: at the desk`, disabled: true }
+                if (covers(row.offDesk, day, hour)) return { className: `od-off ${person}`, text: 'Off desk', title: `${at}: off desk` }
+                const level = employee ? employee.availability[slotIndex(day, hour)] : Availability.Preferred
+                if (level === Availability.Unavailable) return { className: 'avail-0', title: `${at}: unavailable`, disabled: true }
+                return level === Availability.NotPreferred
+                  ? { className: 'od-free od-free-np', title: `${at}: free (not preferred)` }
+                  : { className: 'od-free', title: `${at}: free` }
+              }}
+            />
+
+            <div className="legend">
+              <span className="legend-item"><span className={`swatch od-desk ${personClass(slots[rowIndex])}`} /> At the desk</span>
+              <span className="legend-item"><span className={`swatch od-off ${personClass(slots[rowIndex])}`} /> Off desk</span>
+              <span className="legend-item"><span className="swatch od-free" /> Free</span>
+              <span className="legend-item"><span className="swatch od-free od-free-np" /> Free, not preferred</span>
+              <span className="legend-item"><span className="swatch avail-0" /> Unavailable</span>
+            </div>
+          </Card>
+        </div>
+      )}
+
       <Card
-        title="Off-desk shifts"
-        description={`${used}h of off-desk work this week. Off-desk hours don't count toward coverage.`}
+        title="Everyone's off-desk hours"
+        description={`${used}h of off-desk work this week.`}
         actions={
           <button type="button" className="btn btn--ghost btn--sm" disabled={used === 0} onClick={() => update(clearOffDesk)}>
             Clear all
@@ -163,18 +228,20 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
-                const gap = row.targetWeeklyHours - row.hours
+              {rows.map((r) => {
+                const gap = r.targetWeeklyHours - r.hours
                 return (
-                  <tr key={row.employeeId}>
-                    <th scope="row">{row.employeeName}</th>
-                    <td className="num">{row.deskHours}h</td>
+                  <tr key={r.employeeId}>
+                    <th scope="row">
+                      <button type="button" className="link-button" onClick={() => choose(r.employeeId)}>{r.employeeName}</button>
+                    </th>
+                    <td className="num">{r.deskHours}h</td>
                     <td>
-                      {row.offDesk.length === 0 ? (
+                      {r.offDesk.length === 0 ? (
                         <span className="hint">None</span>
                       ) : (
                         <div className="off-desk-chips">
-                          {row.offDesk.map((s) => {
+                          {r.offDesk.map((s) => {
                             const label = when(s)
                             return (
                               <span key={`${s.day}-${s.startHour}`} className="shift-chip is-off-desk">
@@ -182,9 +249,9 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
                                 <button
                                   type="button"
                                   className="off-desk-remove"
-                                  aria-label={`Remove ${row.employeeName}'s off-desk shift ${label}`}
+                                  aria-label={`Remove ${r.employeeName}'s off-desk shift ${label}`}
                                   title="Remove"
-                                  onClick={() => update((p) => removeOffDeskShift(p, row.employeeId, s.day, s.startHour))}
+                                  onClick={() => update((p) => removeOffDeskShift(p, r.employeeId, s.day, s.startHour))}
                                 >
                                   <Icon name="x" size={12} />
                                 </button>
@@ -195,9 +262,9 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
                       )}
                     </td>
                     <td className="num">
-                      <div>{row.hours}h</div>
+                      <div>{r.hours}h</div>
                       <div className="hours-target">
-                        target {row.targetWeeklyHours}
+                        target {r.targetWeeklyHours}
                         {gap !== 0 && ` (${gap > 0 ? '−' : '+'}${Math.abs(gap)})`}
                       </div>
                     </td>
@@ -206,43 +273,6 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
               })}
             </tbody>
           </table>
-        </div>
-
-        <div className="stack-sm" ref={form}>
-          <h4 className="section-label">Add an off-desk shift</h4>
-          <div className="row">
-            <select aria-label="Employee" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-              {rows.map((r) => (
-                <option key={r.employeeId} value={r.employeeId}>{r.employeeName}</option>
-              ))}
-            </select>
-            <select aria-label="Day" value={day} onChange={(e) => setDay(Number(e.target.value))}>
-              {DAY_NAMES.map((name, d) => (
-                <option key={name} value={d}>{name}</option>
-              ))}
-            </select>
-            <select aria-label="Start" value={startHour} onChange={(e) => setStartHour(Number(e.target.value))}>
-              {Array.from({ length: HOURS_PER_DAY }, (_, h) => (
-                <option key={h} value={h}>{fmtHour(h)}</option>
-              ))}
-            </select>
-            <span className="hint">to</span>
-            <select aria-label="End" value={endHour} onChange={(e) => setEndHour(Number(e.target.value))}>
-              {Array.from({ length: HOURS_PER_DAY }, (_, i) => i + 1).map((h) => (
-                <option key={h} value={h}>{h === HOURS_PER_DAY ? '12am' : fmtHour(h)}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn btn--sm btn--primary"
-              disabled={conflict !== null || !member}
-              onClick={() => member && update((p) => addOffDeskShift(p, { ...draft, employeeName: member.employeeName }))}
-            >
-              <Icon name="plus" size={14} /> Add
-            </button>
-          </div>
-          {conflict !== null && member && <p className="hint">{conflict}</p>}
-          {overTarget > 0 && <p className="hint">This takes {member!.employeeName} {overTarget}h above their weekly target.</p>}
         </div>
       </Card>
     </div>

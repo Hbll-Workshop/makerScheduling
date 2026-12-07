@@ -8,8 +8,8 @@ export function initials(name: string): string {
   return letters.toUpperCase()
 }
 
-/** How many person colours the stylesheet defines (`.person-1` … `.person-8`). */
-export const PERSON_COLORS = 8
+/** How many person colours the stylesheet defines (`.person-1` … `.person-24`). */
+export const PERSON_COLORS = 24
 
 /**
  * A colour slot for each of `employeeIds`: their place in the roster, so a person keeps one colour
@@ -25,8 +25,8 @@ export function colorSlots(project: Project, employeeIds: readonly string[]): nu
 }
 
 /**
- * The classes that paint a slot. There are only eight hues that stay tellable apart, so the ninth
- * person onwards reuses them with a stripe rather than taking a ninth, muddier hue.
+ * The classes that paint a slot: 24 distinct colours, so a team needs more than 24 people before any
+ * colour repeats. From the 25th person the colours come round again with a stripe.
  */
 export function personClass(slot: number): string {
   const striped = Math.floor(slot / PERSON_COLORS) % 2 === 1
