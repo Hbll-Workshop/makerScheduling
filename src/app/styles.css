@@ -831,15 +831,37 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
   box-shadow: inset 0 0 0 2px var(--person);
   color: color-mix(in srgb, var(--person) 60%, var(--text));
 }
-.od-free { background: color-mix(in srgb, var(--avail-preferred) 10%, var(--surface)); }
-.od-free-np {
-  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--avail-not-preferred) 22%, var(--surface)) 0 5px,
-    var(--surface) 5px 8px);
+/* The off-desk swatch keeps its tint (the shared person-swatch rule paints solid) and a thin outline, which at 12px would otherwise fill it. */
+.swatch.od-off { background-color: color-mix(in srgb, var(--person) 30%, var(--surface)); box-shadow: inset 0 0 0 1px var(--person); }
+
+/* Paintable hours are clearly coloured; hours that can't be painted are grey, so the two never blur. */
+.od-free {
+  background: color-mix(in srgb, var(--avail-preferred) 32%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--avail-preferred) 55%, var(--surface));
 }
-.swatch.od-free { box-shadow: inset 0 0 0 1px var(--border); }
+.od-free-np {
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--avail-not-preferred) 50%, var(--surface)) 0 5px,
+    color-mix(in srgb, var(--avail-not-preferred) 18%, var(--surface)) 5px 8px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--avail-not-preferred) 55%, var(--surface));
+}
+/* Unavailable: a solid, darker grey. */
+.od-unavailable { background: color-mix(in srgb, var(--text-3) 42%, var(--surface)); }
+/* No coverage needed: faint and hatched, like a closed hour on the Coverage page. */
+.od-closed {
+  background: var(--surface-2);
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--border) 4px 5px);
+  opacity: 0.7;
+}
 .off-desk-remove { margin-left: 2px; padding: 0 2px; border: none; background: none; cursor: pointer; color: var(--text-3); vertical-align: middle; line-height: 1; }
 .off-desk-remove:hover { color: var(--text); }
 .off-desk-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .off-desk-chips .shift-chip { margin-bottom: 0; display: inline-flex; align-items: center; }
 
 .reasons { margin: 4px 0 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+/* Uncovered desk hours on the Off-desk step. */
+.gap + .gap { border-top: 1px solid var(--border); padding-top: var(--s-2); }
+.gap-candidates { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.gap-candidate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s-2); }
+.gap-name { font-weight: 600; min-width: 6rem; }
+.gap-candidate .btn { margin-left: auto; }

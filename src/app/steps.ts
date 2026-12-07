@@ -1,4 +1,4 @@
-import { projectProblems, stillWantingHours, workingEmployees, type Project } from './project'
+import { coverageGaps, projectProblems, stillWantingHours, workingEmployees, type Project } from './project'
 
 export type StepId = 'employees' | 'coverage' | 'generate' | 'off-desk' | 'schedule'
 
@@ -22,8 +22,12 @@ export function stepStates(project: Project, freshResults: boolean, problems = p
     employees: workingEmployees(project).length > 0 ? 'done' : 'todo',
     coverage: project.minCoverage.some((n) => n > 0) ? 'done' : 'todo',
     generate: problems.length > 0 ? 'attention' : freshResults ? 'done' : 'todo',
-    // Done once nobody on the saved schedule is still below their weekly target.
-    'off-desk': project.saved && stillWantingHours(project.saved).length === 0 ? 'done' : 'todo',
+    // Needs attention while desk hours are left uncovered; done once nobody is below their target.
+    'off-desk': !project.saved
+      ? 'todo'
+      : coverageGaps(project, project.saved).length > 0
+        ? 'attention'
+        : stillWantingHours(project.saved).length === 0 ? 'done' : 'todo',
     schedule: project.saved ? 'done' : 'todo',
   }
 }

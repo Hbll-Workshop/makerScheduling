@@ -142,10 +142,21 @@ never count toward coverage.
 The step's **Still want hours** card lists everyone whose desk and off-desk hours together are
 below their weekly target, and how many hours they still want; **Paint hours** opens that person
 in the painter. **Paint off-desk hours** works like the Availability tab: choose someone, pick the
-**Off-desk** or **Erase** brush, then click or drag across their week. Their desk shifts show in
-their colour and hours they're unavailable are greyed out; neither can be painted. Free hours they
+**Off-desk** or **Erase** brush, then click or drag across their week. Off-desk hours go only in
+hours Coverage marks as needing someone. Their desk shifts show in their colour, hours they're
+unavailable are solid grey, and hours needing no coverage are faintly hatched; none of these can be
+painted (an off-desk hour entered before this rule can still be erased). Free hours they
 marked not preferred are striped. Painted hours that touch join into one shift, and a whole stroke
-undoes in one step. **Everyone's off-desk hours** lists each person's shifts, with × to remove
+undoes in one step.
+
+**Erase** also takes desk hours away. Any hour that leaves the desk short of what Coverage asks for
+is listed below the grid, with up to three people who could take it and an **Assign** button. A
+suggestion is someone on the team who is available and not already working then, within their
+weekly maximum and the daily-hours limit. People still below their weekly target come first, then
+those who marked all of those hours preferred, then whoever can cover the most of the stretch.
+Whoever was just erased from those hours isn't suggested back into them. Uncovered hours give the
+Off-desk step a warning mark and a warning on the Schedule page. Once desk shifts are changed by
+hand, the Schedule page says so in place of the solver's score. **Everyone's off-desk hours** lists each person's shifts, with × to remove
 one and **Clear all**. The step gets its check mark once nobody is below target.
 
 Choosing a different schedule keeps the off-desk hours already entered, except any the new desk

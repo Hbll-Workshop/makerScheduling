@@ -1,11 +1,13 @@
 import { useState } from 'react'
+import { fmtHourRange } from '../../core/config'
 import { DAY_NAMES } from '../../core/types'
 import { downloadFile } from '../download'
-import { blockOf, removeSavedSchedule, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
+import { blockOf, coverageGaps, removeSavedSchedule, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
 import type { Route } from '../routes'
 import { scheduleFileName, shiftListCsv, weekGridCsv } from '../scheduleCsv'
 import { colorSlots } from '../people'
 import { ScheduleShifts } from './ScheduleShifts'
+import { Callout } from './ui/Callout'
 import { Card } from './ui/Card'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { Icon } from './ui/Icon'
@@ -44,11 +46,25 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
   const download = (kind: 'grid' | 'shifts') =>
     downloadFile(scheduleFileName(project.name, kind), kind === 'grid' ? weekGridCsv(saved) : shiftListCsv(saved), 'text/csv;charset=utf-8')
 
+  const gaps = coverageGaps(project, saved)
+
   return (
     <div className="stack">
+      {gaps.length > 0 && (
+        <Callout
+          tone="warning"
+          title="Some desk hours aren't covered"
+          actions={<button type="button" className="btn btn--sm" onClick={() => navigate({ page: 'off-desk' })}>Fix on Off-desk</button>}
+        >
+          <p className="hint">
+            {gaps.map((g) => `${DAY_NAMES[g.day]} ${fmtHourRange(g.startHour, g.endHour)}`).join(', ')} {gaps.length === 1 ? 'has' : 'have'} fewer
+            people at the desk than Coverage asks for.
+          </p>
+        </Callout>
+      )}
       <Card
         title="Weekly schedule"
-        description={`Saved ${savedOn(saved.savedAt)} · score ${score(saved.score)}. The same every week.`}
+        description={`Saved ${savedOn(saved.savedAt)} · ${saved.edited ? 'desk shifts edited by hand' : `score ${score(saved.score)}`}. The same every week.`}
         actions={
           <Menu
             label="Download the schedule as CSV"

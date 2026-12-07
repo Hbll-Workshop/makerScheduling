@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   addOffDeskShift,
+  assignDesk,
+  coverageGaps,
+  eraseDeskHours,
+  gapCandidates,
   clearOffDesk,
   clearPersonOffDesk,
   normaliseProject,
@@ -38,8 +42,14 @@ describe('off-desk hours on the saved schedule', () => {
   })
 
   it('lists who still wants hours, with how many, until they reach their target', () => {
+    // Coverage matching the desk shifts exactly (Mon 9–1, Tue 11–3), so no hours are left uncovered.
     let p = cafe()
-    p = saveSchedule(p, p, schedule())
+    const minCoverage = p.minCoverage.map((_, slot) => {
+      const day = Math.floor(slot / 24)
+      const hour = slot % 24
+      return (day === 0 && hour >= 9 && hour < 13) || (day === 1 && hour >= 11 && hour < 15) ? 1 : 0
+    })
+    p = saveSchedule({ ...p, minCoverage }, p, schedule())
     // Targets: ana 8, ben 8, cleo 6.
     expect(stillWantingHours(p.saved!).map((r) => [r.employeeId, r.wants])).toEqual([['ana', 4], ['ben', 4], ['cleo', 6]])
     expect(stepStates(p, false)['off-desk']).toBe('todo')
@@ -74,6 +84,22 @@ describe('off-desk hours on the saved schedule', () => {
     expect(paintOffDesk(p, 'ana', hours(0, 13, 15), true)).toBe(p)
     expect(paintOffDesk(p, 'nobody', hours(2, 9, 12), true)).toBe(p)
     expect(clearPersonOffDesk(p, 'ana').saved!.offDesk.map((s) => s.employeeId)).toEqual(['cleo'])
+  })
+
+  it('paints only in hours that need coverage, but erases anywhere', () => {
+    let p = cafe()
+    p = saveSchedule(p, p, schedule())
+    // The cafe needs people Mon and Tue 9am–3pm only.
+    const before = p
+    p = paintOffDesk(p, 'ben', [slotIndex(2, 10), slotIndex(0, 8), slotIndex(0, 15)], true)
+    expect(p).toBe(before)
+    p = paintOffDesk(p, 'ben', [slotIndex(0, 8), slotIndex(0, 9)], true)
+    expect(p.saved!.offDesk).toEqual([{ employeeId: 'ben', employeeName: 'Ben', day: 0, startHour: 9, endHour: 10 }])
+
+    // A shift from before the rule, on a day needing nobody, can still be erased.
+    p = addOffDeskShift(p, { employeeId: 'ben', employeeName: 'Ben', day: 2, startHour: 10, endHour: 12 })
+    p = paintOffDesk(p, 'ben', [slotIndex(2, 10), slotIndex(2, 11)], false)
+    expect(p.saved!.offDesk.map((s) => s.day)).toEqual([0])
   })
 
   it('adds, refuses overlaps, removes and clears', () => {
@@ -114,5 +140,70 @@ describe('off-desk hours on the saved schedule', () => {
     const loaded = normaliseProject(older)!
     expect('offDesk' in loaded).toBe(false)
     expect(loaded.saved!.offDesk).toEqual([])
+  })
+})
+
+describe('erasing desk hours and filling the gap', () => {
+  /** Covers the cafe exactly: Mon ana 9–12, ben 12–3; Tue ana 9–12, cleo 12–3. */
+  const covered = (): Project => {
+    const p = cafe()
+    const full: Schedule = {
+      ...schedule(),
+      blocks: [
+        [{ day: 0, startHour: 9, endHour: 12 }, { day: 1, startHour: 9, endHour: 12 }],
+        [{ day: 0, startHour: 12, endHour: 15 }],
+        [{ day: 1, startHour: 12, endHour: 15 }],
+      ],
+    }
+    return saveSchedule(p, p, full)
+  }
+  const hours = (day: number, from: number, to: number) => Array.from({ length: to - from }, (_, i) => slotIndex(day, from + i))
+
+  it('has no gaps while the desk matches coverage', () => {
+    const p = covered()
+    expect(coverageGaps(p, p.saved!)).toEqual([])
+    expect(stepStates(p, false)['off-desk']).not.toBe('attention')
+  })
+
+  it('erasing desk hours opens a gap and marks the schedule edited', () => {
+    const p = eraseDeskHours(covered(), 'ben', hours(0, 12, 15))
+    expect(p.saved!.shifts.some((s) => s.employeeId === 'ben')).toBe(false)
+    expect(p.saved!.edited).toBe(true)
+    expect(coverageGaps(p, p.saved!)).toEqual([{ day: 0, startHour: 12, endHour: 15, short: 1 }])
+    expect(stepStates(p, false)['off-desk']).toBe('attention')
+    expect(normaliseProject(JSON.parse(JSON.stringify(p)))!.saved!.edited).toBe(true)
+  })
+
+  it('suggests people still wanting hours, preferring those who prefer the hours, within their limits', () => {
+    const p = eraseDeskHours(covered(), 'ben', hours(0, 12, 15))
+    const gap = coverageGaps(p, p.saved!)[0]
+
+    // Ben is free and prefers all three hours, so he comes first unless he's the one just taken off.
+    expect(gapCandidates(p, p.saved!, gap)[0]).toMatchObject({ employeeId: 'ben', block: { day: 0, startHour: 12, endHour: 15 }, preferredHours: 3 })
+
+    // Ana prefers Mon afternoons but the 4h daily limit leaves her one hour; Cleo is free 12–1 but
+    // marked it not preferred. Both want hours, so the preferred one ranks first.
+    const others = gapCandidates(p, p.saved!, gap, new Set(['ben']))
+    expect(others.map((c) => [c.employeeId, c.block.startHour, c.block.endHour, c.preferredHours])).toEqual([
+      ['ana', 12, 13, 1],
+      ['cleo', 12, 13, 0],
+    ])
+  })
+
+  it('assigning joins the hours onto their desk shift and shrinks the gap', () => {
+    let p = eraseDeskHours(covered(), 'ben', hours(0, 12, 15))
+    p = assignDesk(p, 'ana', { day: 0, startHour: 12, endHour: 13 })
+    expect(p.saved!.shifts.filter((s) => s.employeeId === 'ana' && s.day === 0)).toEqual([
+      { employeeId: 'ana', employeeName: 'Ana', day: 0, startHour: 9, endHour: 13 },
+    ])
+    expect(coverageGaps(p, p.saved!)).toEqual([{ day: 0, startHour: 13, endHour: 15, short: 1 }])
+  })
+
+  it('never suggests someone already working those hours or over their weekly maximum', () => {
+    let p = eraseDeskHours(covered(), 'ben', hours(0, 12, 15))
+    p = paintOffDesk(p, 'cleo', hours(0, 12, 13), true)
+    p = { ...p, employees: p.employees.map((e) => (e.id === 'ana' ? { ...e, maxWeeklyHours: 6 } : e)) }
+    const gap = coverageGaps(p, p.saved!)[0]
+    expect(gapCandidates(p, p.saved!, gap, new Set(['ben']))).toEqual([])
   })
 })

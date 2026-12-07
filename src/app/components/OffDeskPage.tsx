@@ -3,8 +3,13 @@ import { fmtHour, fmtHourRange } from '../../core/config'
 import { Availability, DAY_NAMES, DAYS_PER_WEEK, HOURS_PER_DAY, slotIndex } from '../../core/types'
 import { colorSlots, personClass } from '../people'
 import {
+  assignDesk,
+  canPaintOffDesk,
   clearOffDesk,
   clearPersonOffDesk,
+  coverageGaps,
+  eraseDeskHours,
+  gapCandidates,
   paintOffDesk,
   removeOffDeskShift,
   savedRows,
@@ -13,9 +18,12 @@ import {
   visibleHours,
   type Project,
   type ProjectUpdate,
+  type CoverageGap,
+  type SavedSchedule,
   type SavedShift,
 } from '../project'
 import type { Route } from '../routes'
+import { Callout } from './ui/Callout'
 import { Card } from './ui/Card'
 import { Icon } from './ui/Icon'
 import { Segmented } from './ui/Segmented'
@@ -44,6 +52,8 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
   const wanting = saved ? stillWantingHours(saved) : []
   const [chosen, setChosen] = useState(() => wanting[0]?.employeeId ?? rows[0]?.employeeId ?? '')
   const [brush, setBrush] = useState<Brush>('paint')
+  /** `employeeId@slot` for desk hours erased on this visit, so nobody is suggested straight back into them. */
+  const [takenOff, setTakenOff] = useState<ReadonlySet<string>>(new Set())
   const painter = useRef<HTMLDivElement>(null)
 
   if (!saved) {
@@ -63,19 +73,30 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
   const row = rows[rowIndex]
   const employee = row ? project.employees.find((e) => e.id === row.employeeId) : undefined
   const used = shiftHours(saved.offDesk)
+  const gaps = coverageGaps(project, saved)
+
+  const erase = (slot: number) => {
+    if (!row) return
+    const day = Math.floor(slot / HOURS_PER_DAY)
+    if (covers(row.shifts, day, slot % HOURS_PER_DAY)) {
+      setTakenOff((prev) => new Set(prev).add(`${row.employeeId}@${slot}`))
+      update((p) => eraseDeskHours(p, row.employeeId, [slot]))
+    } else {
+      update((p) => paintOffDesk(p, row.employeeId, [slot], false))
+    }
+  }
 
   const choose = (id: string) => {
     setChosen(id)
     painter.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  // Opening hours, widened to any hour this person is available or already has off-desk work.
+  // Opening hours, widened only to show off-desk hours entered outside them, so they can be erased.
   const shown = (() => {
     let { from, to } = visibleHours(project)
     for (let day = 0; day < DAYS_PER_WEEK; day++) {
       for (let hour = 0; hour < HOURS_PER_DAY; hour++) {
-        const free = employee && employee.availability[slotIndex(day, hour)] !== Availability.Unavailable
-        if (free || (row && covers(row.offDesk, day, hour))) {
+        if (row && covers(row.offDesk, day, hour)) {
           from = Math.min(from, hour)
           to = Math.max(to, hour + 1)
         }
@@ -134,7 +155,7 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
           <Card
             title="Paint off-desk hours"
             description="Choose someone, pick a brush, then click or drag across their week."
-            info="Desk shifts and hours they're unavailable can't be painted. Off-desk hours don't count toward coverage."
+            info="Off-desk hours go only in hours Coverage marks as needing someone, and never over desk shifts or hours they're unavailable. Erase also takes away desk hours; any left uncovered are listed below the grid with who could take them. Off-desk hours don't count toward coverage."
           >
             <div className="toolbar">
               <div className="toolbar-group">
@@ -153,7 +174,7 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
                   onChange={setBrush}
                   options={[
                     { value: 'paint', label: <><span className={`swatch od-off ${personClass(slots[rowIndex])}`} /> Off-desk</> },
-                    { value: 'erase', label: <><Icon name="x" size={12} /> Erase</> },
+                    { value: 'erase', label: <><Icon name="x" size={12} /> Erase</>, title: 'Erase off-desk or desk hours' },
                   ]}
                 />
               </div>
@@ -183,14 +204,17 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
             <WeekGrid
               label={`${row.employeeName} off-desk hours`}
               hours={shown}
-              onPaint={(slot) => update((p) => paintOffDesk(p, row.employeeId, [slot], brush === 'paint'))}
-              describe={(_slot, day, hour) => {
+              onPaint={(slot) => (brush === 'paint' ? update((p) => paintOffDesk(p, row.employeeId, [slot], true)) : erase(slot))}
+              describe={(slot, day, hour) => {
                 const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
                 const person = personClass(slots[rowIndex])
-                if (covers(row.shifts, day, hour)) return { className: `od-desk ${person}`, text: 'Desk', title: `${at}: at the desk`, disabled: true }
+                if (covers(row.shifts, day, hour)) {
+                  return { className: `od-desk ${person}`, text: 'Desk', title: `${at}: at the desk${brush === 'erase' ? ' (erase to take them off)' : ''}`, disabled: brush === 'paint' }
+                }
                 if (covers(row.offDesk, day, hour)) return { className: `od-off ${person}`, text: 'Off desk', title: `${at}: off desk` }
+                if (!canPaintOffDesk(project, slot)) return { className: 'od-closed', title: `${at}: no coverage needed`, disabled: true }
                 const level = employee ? employee.availability[slotIndex(day, hour)] : Availability.Preferred
-                if (level === Availability.Unavailable) return { className: 'avail-0', title: `${at}: unavailable`, disabled: true }
+                if (level === Availability.Unavailable) return { className: 'od-unavailable', title: `${at}: unavailable`, disabled: true }
                 return level === Availability.NotPreferred
                   ? { className: 'od-free od-free-np', title: `${at}: free (not preferred)` }
                   : { className: 'od-free', title: `${at}: free` }
@@ -202,11 +226,15 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
               <span className="legend-item"><span className={`swatch od-off ${personClass(slots[rowIndex])}`} /> Off desk</span>
               <span className="legend-item"><span className="swatch od-free" /> Free</span>
               <span className="legend-item"><span className="swatch od-free od-free-np" /> Free, not preferred</span>
-              <span className="legend-item"><span className="swatch avail-0" /> Unavailable</span>
+              <span className="legend-item"><span className="swatch od-unavailable" /> Unavailable</span>
+              <span className="legend-item"><span className="swatch od-closed" /> No coverage needed</span>
             </div>
           </Card>
         </div>
       )}
+
+      {/* Below the painter, never above it: appearing mid-stroke must not shift the grid under the pointer. */}
+      {gaps.length > 0 && <GapsCard project={project} update={update} saved={saved} gaps={gaps} takenOff={takenOff} />}
 
       <Card
         title="Everyone's off-desk hours"
@@ -276,5 +304,72 @@ export function OffDeskPage({ project, update, navigate }: OffDeskPageProps) {
         </div>
       </Card>
     </div>
+  )
+}
+
+interface GapsCardProps {
+  project: Project
+  update: ProjectUpdate
+  saved: SavedSchedule
+  gaps: CoverageGap[]
+  takenOff: ReadonlySet<string>
+}
+
+/** Desk hours left short of their headcount, each with the best people to take them. */
+function GapsCard({ project, update, saved, gaps, takenOff }: GapsCardProps) {
+  return (
+    <Callout tone="warning" title={`${gaps.length === 1 ? 'A stretch' : `${gaps.length} stretches`} of desk hours not covered`}>
+      <p className="hint">
+        Erasing desk hours left these short of what Coverage asks for. Suggestions put people still below their target first,
+        then those who prefer the hours.
+      </p>
+      <div className="stack-sm">
+        {gaps.map((gap) => {
+          const excluded = new Set<string>()
+          for (const key of takenOff) {
+            const [id, slot] = key.split('@')
+            const day = Math.floor(Number(slot) / HOURS_PER_DAY)
+            const hour = Number(slot) % HOURS_PER_DAY
+            if (day === gap.day && hour >= gap.startHour && hour < gap.endHour) excluded.add(id)
+          }
+          const candidates = gapCandidates(project, saved, gap, excluded).slice(0, 3)
+          const need = gap.short === 1 ? '1 more person' : `up to ${gap.short} more people`
+          return (
+            <div key={`${gap.day}-${gap.startHour}`} className="gap">
+              <div className="gap-head">
+                <strong>{DAY_NAMES[gap.day]} {fmtHourRange(gap.startHour, gap.endHour)}</strong>
+                <span className="hint"> needs {need} at the desk</span>
+              </div>
+              {candidates.length === 0 ? (
+                <p className="hint">Nobody else on the team is free then. Paint the hours back, or change Coverage.</p>
+              ) : (
+                <ul className="gap-candidates">
+                  {candidates.map((c) => {
+                    const length = c.block.endHour - c.block.startHour
+                    const partial = c.block.startHour !== gap.startHour || c.block.endHour !== gap.endHour
+                    const preference = c.preferredHours === length ? 'all preferred' : c.preferredHours === 0 ? 'not preferred' : `${c.preferredHours} of ${length}h preferred`
+                    const after = c.hours + length
+                    return (
+                      <li key={c.employeeId} className="gap-candidate">
+                        <span className="gap-name">{c.employeeName}</span>
+                        <span className="hint">
+                          {partial ? `can take ${fmtHourRange(c.block.startHour, c.block.endHour)} · ` : ''}
+                          {preference} · {c.hours}h → {after}h of {c.targetWeeklyHours}h
+                          {c.wantsHours ? '' : ' (already at target)'}
+                          {after > c.targetWeeklyHours && c.wantsHours ? ` (${after - c.targetWeeklyHours}h over target)` : ''}
+                        </span>
+                        <button type="button" className="btn btn--sm" onClick={() => update((p) => assignDesk(p, c.employeeId, c.block))}>
+                          <Icon name="plus" size={14} /> Assign
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </Callout>
   )
 }
