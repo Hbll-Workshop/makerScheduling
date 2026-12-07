@@ -99,8 +99,21 @@ npm run deploy       # build, then upload dist/ to the "schedule-maker" Pages pr
 
 The first deploy creates the project (set its production branch to `main` when asked), live at
 `https://schedule-maker-6de.pages.dev`. Each later
-deploy is the same `npm run deploy`. Deploys go straight from that machine to Cloudflare;
-GitHub isn't involved.
+deploy is the same `npm run deploy`, straight from that machine to Cloudflare.
+
+**Automatic deploys.** `.github/workflows/deploy.yml` runs the tests and the build on every push
+and pull request, and on a push to `main` that passes, runs the same `npm run deploy` from GitHub.
+A failing test stops the deploy. It can also be started by hand from the repo's **Actions** tab
+(**Test and deploy → Run workflow**). One-time setup, in the GitHub repo's **Settings → Secrets and
+variables → Actions**, add:
+
+- `CLOUDFLARE_API_TOKEN` — create one in the Cloudflare dashboard under **My Profile → API Tokens →
+  Create Token → Custom token**, with the permission **Account → Cloudflare Pages → Edit**.
+- `CLOUDFLARE_ACCOUNT_ID` — on the dashboard's account home page (or **Workers & Pages** →
+  right-hand sidebar).
+
+Until both secrets are set, the deploy job fails while testing still works. Deploying by hand with
+`npm run deploy` keeps working alongside it.
 
 **Restrict access** right after the first deploy — until then the site is public. In the
 Cloudflare dashboard:
