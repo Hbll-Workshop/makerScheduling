@@ -784,6 +784,49 @@ export function coverFromOffDesk(project: Project, slots: Iterable<number>, excl
 }
 
 /**
+ * Why `deskId` (at the desk at `slot`) and `offId` (off desk then) can't trade places for that
+ * hour, or `null` if they can. Either can be the one dragged.
+ */
+export function swapBlock(project: Project, deskId: string, offId: string, slot: number): string | null {
+  const saved = project.saved
+  if (!saved || deskId === offId) return 'nothing to swap'
+  const day = Math.floor(slot / HOURS_PER_DAY)
+  const bit = 1 << (slot % HOURS_PER_DAY)
+  if (!(dayMasks(saved.shifts, deskId)[day] & bit)) return 'not at the desk then'
+  if (!(dayMasks(saved.offDesk, offId)[day] & bit)) return 'not off desk then'
+  if (project.meetingSlots.includes(slot)) return 'the desk is closed for the team meeting'
+  const employee = project.employees.find((e) => e.id === offId)
+  if (!employee) return 'no longer on the team'
+  if (employee.availability[slot] === Availability.Unavailable) return 'unavailable'
+  return null
+}
+
+/**
+ * Swaps one hour between two people: `deskId` leaves the desk to work off desk, and `offId` takes
+ * their place at the desk. Both keep their totals and the desk keeps its headcount. Refused (the
+ * project comes back unchanged) when {@link swapBlock} says why.
+ */
+export function swapDeskAndOffDesk(project: Project, deskId: string, offId: string, slot: number): Project {
+  const saved = project.saved
+  if (!saved || swapBlock(project, deskId, offId, slot) !== null) return project
+  const day = Math.floor(slot / HOURS_PER_DAY)
+  const bit = 1 << (slot % HOURS_PER_DAY)
+  let next = project
+  for (const [id, toDesk] of [[deskId, false], [offId, true]] as const) {
+    const member = saved.team.find((m) => m.employeeId === id)
+    if (!member) return project
+    const desk = dayMasks(saved.shifts, id)
+    const off = dayMasks(saved.offDesk, id)
+    desk[day] = toDesk ? desk[day] | bit : desk[day] & ~bit
+    off[day] = toDesk ? off[day] & ~bit : off[day] | bit
+    next = withDeskMasks(next, member, desk)
+    const offDesk = shiftsFromMasks(off, member)
+    next = withSaved(next, (s) => ({ ...s, offDesk: sortShifts([...s.offDesk.filter((x) => x.employeeId !== id), ...offDesk]) }))
+  }
+  return next
+}
+
+/**
  * Hours that were someone's off-desk hours in `before` and are their desk hours in `after`, as one
  * shift per unbroken run: what {@link coverFromOffDesk} moved, for telling the person editing.
  */

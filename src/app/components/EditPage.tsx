@@ -23,6 +23,8 @@ import {
   savedRows,
   shiftHours,
   stillWantingHours,
+  swapBlock,
+  swapDeskAndOffDesk,
   visibleHours,
   type CoverageGap,
   type Project,
@@ -239,7 +241,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
             </div>
             <div className="stack-sm">
               <h4 className="section-label">Who's on</h4>
-              <WhoIsOn project={project} saved={saved} team={team} hours={shown} staffed={staffed} chosen={row.employeeId} onChoose={setChosen} />
+              <WhoIsOn project={project} update={update} saved={saved} team={team} hours={shown} staffed={staffed} chosen={row.employeeId} onChoose={setChosen} />
             </div>
           </div>
 
@@ -256,6 +258,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
           <div className="legend">
             <span className="legend-item"><span className="who-chip">AB</span> At the desk</span>
             <span className="legend-item"><span className="who-chip is-off">AB</span> Off desk</span>
+            <span className="legend-item legend-note">Drag one onto the other in the same hour to swap them</span>
             <span className="legend-item"><span className="swatch cell-short" /> Desk short</span>
             {team.map((m) => (
               <span key={m.id} className="legend-item">
@@ -532,6 +535,7 @@ interface TeamMember {
 
 interface WhoIsOnProps {
   project: Project
+  update: ProjectUpdate
   saved: SavedSchedule
   team: TeamMember[]
   hours: { from: number; to: number }
@@ -543,12 +547,27 @@ interface WhoIsOnProps {
 /** How many people a cell shows by initials before the rest become "+n". */
 const CHIPS_PER_CELL = 3
 
+/** A chip being dragged: whose, which hour, and whether they're off desk then. */
+interface Dragged {
+  id: string
+  slot: number
+  off: boolean
+}
+
 /**
  * Everyone's week at once, beside the person being painted and on the same hour rows: each hour
- * lists who is at the desk (solid) and who is off desk (outlined). Click someone to edit their week.
+ * lists who is at the desk (solid) and who is off desk (outlined). Click someone to edit their week;
+ * drag someone onto a person of the other kind in the same hour to swap who is at the desk then.
  */
-function WhoIsOn({ project, saved, team, hours, staffed, chosen, onChoose }: WhoIsOnProps) {
+function WhoIsOn({ project, update, saved, team, hours, staffed, chosen, onChoose }: WhoIsOnProps) {
+  const [dragged, setDragged] = useState<Dragged | null>(null)
   const byId = new Map(team.map((m) => [m.id, m]))
+  /** The desk person and off-desk person a drop of `dragged` onto `target` would swap, if it's allowed. */
+  const swapWith = (target: Dragged) => {
+    if (!dragged || dragged.slot !== target.slot || dragged.off === target.off) return null
+    const [deskId, offId] = dragged.off ? [target.id, dragged.id] : [dragged.id, target.id]
+    return swapBlock(project, deskId, offId, target.slot) === null ? { deskId, offId } : null
+  }
   const on = (shifts: readonly SavedShift[], day: number, hour: number) =>
     team.filter((m) => covers(shifts.filter((s) => s.employeeId === m.id), day, hour))
   return (
@@ -572,17 +591,56 @@ function WhoIsOn({ project, saved, team, hours, staffed, chosen, onChoose }: Who
         const chips =
           people.length === 0 ? (meeting ? 'Meeting' : undefined) : (
             <>
-              {shown.map(({ m, off }) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`who-chip ${byId.get(m.id)!.person}${off ? ' is-off' : ''}${m.id === chosen ? ' is-chosen' : ''}`}
-                  title={`${m.name}, ${off ? 'off desk' : 'at the desk'}. Click to edit their week.`}
-                  onClick={() => onChoose(m.id)}
-                >
-                  {m.initials}
-                </button>
-              ))}
+              {shown.map(({ m, off }) => {
+                const me = { id: m.id, slot, off }
+                const swap = swapWith(me)
+                const isDragged = dragged?.id === m.id && dragged.slot === slot
+                const classes = [
+                  'who-chip',
+                  byId.get(m.id)!.person,
+                  off && 'is-off',
+                  m.id === chosen && 'is-chosen',
+                  isDragged && 'is-dragging',
+                  swap && 'is-drop-target',
+                ].filter(Boolean)
+                return (
+                  // A span, not a button: Firefox won't start a drag from a button.
+                  <span
+                    key={m.id}
+                    role="button"
+                    tabIndex={0}
+                    draggable
+                    className={classes.join(' ')}
+                    title={`${m.name}, ${off ? 'off desk' : 'at the desk'}. Click to edit their week; drag onto someone ${off ? 'at the desk' : 'off desk'} this hour to swap.`}
+                    onClick={() => onChoose(m.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        onChoose(m.id)
+                      }
+                    }}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', m.name)
+                      setDragged(me)
+                    }}
+                    onDragEnd={() => setDragged(null)}
+                    onDragOver={(e) => {
+                      if (!swap) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                    }}
+                    onDrop={(e) => {
+                      if (!swap) return
+                      e.preventDefault()
+                      setDragged(null)
+                      update((p) => swapDeskAndOffDesk(p, swap.deskId, swap.offId, slot))
+                    }}
+                  >
+                    {m.initials}
+                  </span>
+                )
+              })}
               {shown.length < people.length && <span className="who-more">+{people.length - shown.length}</span>}
             </>
           )

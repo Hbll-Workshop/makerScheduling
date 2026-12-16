@@ -912,3 +912,8 @@ span.who-chip { cursor: default; }
 }
 .who-chip.is-chosen { outline: 2px solid var(--ink); outline-offset: 1px; }
 .who-more { font-size: 10px; font-weight: 600; color: var(--text-2); }
+.who-chip[draggable='true'] { cursor: grab; }
+.who-chip.is-dragging { opacity: 0.4; }
+.who-chip.is-drop-target { outline: 2px dashed var(--ink); outline-offset: 1px; animation: who-pulse 1s ease-in-out infinite; }
+@keyframes who-pulse { 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .who-chip.is-drop-target { animation: none; } }

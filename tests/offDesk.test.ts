@@ -21,6 +21,8 @@ import {
   removeOffDeskShift,
   saveSchedule,
   stillWantingHours,
+  swapBlock,
+  swapDeskAndOffDesk,
   type Project,
 } from '../src/app/project'
 import { stepStates } from '../src/app/steps'
@@ -282,6 +284,33 @@ describe('erasing desk hours and filling the gap', () => {
     const after = eraseDeskHours(notNeeded, 'ben', hours(0, 12, 13))
     expect(offDeskMovedToDesk(notNeeded.saved!, after.saved!)).toEqual([])
     expect(after.saved!.offDesk.filter((s) => s.day === 0).map((s) => s.employeeId)).toEqual(['ana', 'cleo'])
+  })
+
+  it('swaps one hour between someone at the desk and someone off desk, keeping totals and coverage', () => {
+    let p = covered()
+    p = paintOffDesk(p, 'cleo', hours(0, 12, 14), true) // Cleo off desk Mon 12–2, Ben at the desk then
+    const before = p.saved!
+    const totals = (s: typeof before) => savedRows(s).map((r) => r.hours)
+    p = swapDeskAndOffDesk(p, 'ben', 'cleo', slotIndex(0, 12))
+    const mine = (shifts: typeof before.shifts, id: string) => shifts.filter((s) => s.employeeId === id && s.day === 0).map((s) => [s.startHour, s.endHour])
+    expect(mine(p.saved!.shifts, 'ben')).toEqual([[13, 15]])
+    expect(mine(p.saved!.offDesk, 'ben')).toEqual([[12, 13]])
+    expect(mine(p.saved!.shifts, 'cleo')).toEqual([[12, 13]])
+    expect(mine(p.saved!.offDesk, 'cleo')).toEqual([[13, 14]])
+    expect(totals(p.saved!)).toEqual(totals(before))
+    expect(coverageGaps(p, p.saved!)).toEqual([])
+    expect(p.saved!.edited).toBe(true)
+  })
+
+  it('refuses a swap that does not match who is where, or puts someone unavailable on the desk', () => {
+    let p = paintOffDesk(covered(), 'cleo', hours(0, 12, 13), true)
+    const slot = slotIndex(0, 12)
+    expect(swapBlock(p, 'cleo', 'ben', slot)).toBe('not at the desk then')
+    expect(swapBlock(p, 'ana', 'cleo', slot)).toBe('not at the desk then')
+    expect(swapBlock(p, 'ben', 'ana', slot)).toBe('not off desk then')
+    expect(swapDeskAndOffDesk(p, 'ben', 'ana', slot)).toBe(p)
+    p = { ...p, employees: p.employees.map((e) => (e.id === 'cleo' ? { ...e, availability: e.availability.map((a, i) => (i === slot ? 0 : a)) } : e)) }
+    expect(swapBlock(p, 'ben', 'cleo', slot)).toBe('unavailable')
   })
 
   it('never suggests someone already working those hours or over their weekly maximum', () => {
