@@ -596,8 +596,17 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
 .week-cell.od-meeting { background: color-mix(in srgb, var(--meeting) 22%, var(--surface)); color: var(--text); font-size: 10.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .swatch.od-meeting { background: color-mix(in srgb, var(--meeting) 22%, var(--surface)); box-shadow: inset 0 0 0 1px var(--meeting); }
 .shift-chip.is-off-desk.is-meeting { border-style: dashed; border-color: var(--meeting); }
-.timeline-bar.is-off-desk.is-meeting { box-shadow: inset 0 0 0 1.5px var(--meeting); background-image: none; }
-.calendar-shift.is-off-desk.is-meeting { border-color: var(--meeting); border-style: dashed; background-image: none; }
+/* The meeting drawn once for everyone: full width in the calendar, every lane in the timeline. */
+.calendar-meeting {
+  position: absolute; left: 3px; right: 3px; overflow: hidden; border-radius: 6px; container-type: inline-size;
+  background: color-mix(in srgb, var(--meeting) 18%, var(--surface)); border: 1.5px dashed var(--meeting); color: var(--text);
+}
+.timeline-meeting {
+  display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 6px; overflow: hidden; white-space: nowrap;
+  font-size: 12px; border-radius: 5px; margin: 2px 1px;
+  background: color-mix(in srgb, var(--meeting) 18%, var(--surface)); border: 1.5px dashed var(--meeting); color: var(--text);
+}
+.meeting-row th, .meeting-row td { background: color-mix(in srgb, var(--meeting) 6%, transparent); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px var(--s-4); font-size: 12.5px; color: var(--text-2); }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }

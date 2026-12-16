@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
 import { DAYS_PER_WEEK } from '../../core/types'
 import { personClass } from '../people'
-import { blockClasses, blockKind, type ShiftTableRow } from './ShiftTable'
+import { MeetingLegend } from './ShiftCalendar'
+import { blockClasses, blockKind, meetingLabel, type ShiftTableRow, type TeamMeeting } from './ShiftTable'
 
 /** The hours the axis spans: `hours` if given, widened to take in every shift. */
 function axisRange(rows: ShiftTableRow[], hours?: { from: number; to: number }): { from: number; to: number } {
@@ -22,13 +23,14 @@ interface ShiftTimelineProps {
   rows: ShiftTableRow[]
   /** Hours to show; defaults to the span of the shifts themselves. */
   hours?: { from: number; to: number }
+  meeting?: TeamMeeting
 }
 
 /**
  * Days down the side, hours across the top, one bar per shift in its person's colour, so who is
  * on at any hour reads straight down from the axis. A day only has lanes for the people working it.
  */
-export function ShiftTimeline({ dayLabels, rows, hours }: ShiftTimelineProps) {
+export function ShiftTimeline({ dayLabels, rows, hours, meeting }: ShiftTimelineProps) {
   const { from, to } = axisRange(rows, hours)
   const span = to - from
   const tickEvery = span > 14 ? 2 : 1
@@ -43,6 +45,7 @@ export function ShiftTimeline({ dayLabels, rows, hours }: ShiftTimelineProps) {
             <span className="legend-note">{row.hours}h</span>
           </span>
         ))}
+        {meeting && meeting.blocks.length > 0 && <MeetingLegend meeting={meeting} dayLabels={dayLabels} />}
       </div>
       <div className="schedule-scroll">
         <div className="timeline" style={{ '--hours': span } as CSSProperties}>
@@ -62,11 +65,26 @@ export function ShiftTimeline({ dayLabels, rows, hours }: ShiftTimelineProps) {
             const lanes = rows
               .map((row) => ({ row, blocks: row.blocks.filter((b) => b.day === day) }))
               .filter((lane) => lane.blocks.length > 0)
+            // One bar down every lane, clipped to the hours shown.
+            const meetings = (meeting?.blocks ?? [])
+              .filter((b) => b.day === day)
+              .map((b) => ({ start: Math.max(b.startHour, from), end: Math.min(b.endHour, to), range: fmtHourRange(b.startHour, b.endHour) }))
+              .filter((b) => b.start < b.end)
             return (
               <div className="timeline-row" key={day}>
                 <div className="timeline-day">{dayLabels[day]}</div>
                 <div className="timeline-track">
-                  {lanes.length === 0 && <span className="timeline-empty">No shifts</span>}
+                  {lanes.length === 0 && meetings.length === 0 && <span className="timeline-empty">No shifts</span>}
+                  {meetings.map((b) => (
+                    <span
+                      key={`meeting-${b.start}`}
+                      className="timeline-meeting"
+                      style={{ gridColumn: `${column(b.start)} / ${column(b.end)}`, gridRow: `1 / span ${Math.max(1, lanes.length)}` }}
+                      title={`${meetingLabel(meeting!)}, ${dayLabels[day]} ${b.range}. The desk is closed.`}
+                    >
+                      <span className="timeline-name">Team meeting</span> {b.range}
+                    </span>
+                  ))}
                   {lanes.map(({ row, blocks }, lane) =>
                     blocks.map((b) => {
                       const range = fmtHourRange(b.startHour, b.endHour)
