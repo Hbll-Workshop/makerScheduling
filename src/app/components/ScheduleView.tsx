@@ -1,7 +1,7 @@
 import { fmtHour } from '../../core/config'
 import { catalogEntry } from '../../core/rules/catalog'
 import { Availability, DAY_NAMES, WEEK_HOURS, slotIndex, type Schedule, type ShiftBlock } from '../../core/types'
-import { isOpen, visibleHours, workingEmployees, type Project } from '../project'
+import { blockOf, deskNeed, isOpen, meetingShifts, meetingSlotsFor, visibleHours, workingEmployees, type Project } from '../project'
 import { colorSlots } from '../people'
 import { ScheduleShifts } from './ScheduleShifts'
 import { WeekGrid } from './WeekGrid'
@@ -41,17 +41,23 @@ export function ScheduleView({ schedule, project }: { schedule: Schedule; projec
       <ScheduleShifts
         dayLabels={dayLabels}
         hours={visibleHours(project)}
-        rows={working.map((employee, e) => ({
-          key: employee.id,
-          name: employee.name,
-          hours: schedule.hoursPerEmployee[e],
-          target: employee.targetWeeklyHours,
-          slot: slots[e],
-          blocks: schedule.blocks[e].map((b) => ({
-            ...b,
-            notPreferred: touchesNotPreferred(b, employee.availability),
-          })),
-        }))}
+        rows={working.map((employee, e) => {
+          // The solver places desk hours only; the team meeting is added on top for those who attend.
+          const meeting = meetingSlotsFor(project, employee).length > 0
+            ? meetingShifts(project, { employeeId: employee.id, employeeName: employee.name, targetWeeklyHours: employee.targetWeeklyHours })
+            : []
+          return {
+            key: employee.id,
+            name: employee.name,
+            hours: schedule.hoursPerEmployee[e] + meetingSlotsFor(project, employee).length,
+            target: employee.targetWeeklyHours,
+            slot: slots[e],
+            blocks: [
+              ...schedule.blocks[e].map((b) => ({ ...b, notPreferred: touchesNotPreferred(b, employee.availability) })),
+              ...meeting.map((s) => ({ ...blockOf(s), meeting: true })),
+            ],
+          }
+        })}
       />
       <p className="hint">Dashed shifts include hours the employee marked not preferred.</p>
 
@@ -83,7 +89,8 @@ export function ScheduleView({ schedule, project }: { schedule: Schedule; projec
           describe={(slot, day, hour) => {
             const when = `${DAY_NAMES[day]} ${fmtHour(hour)}`
             const count = staffed[slot]
-            const need = project.minCoverage[slot]
+            const need = deskNeed(project, slot)
+            if (project.meetingSlots.includes(slot)) return { className: 'cell-closed cell-meeting', title: `${when}: team meeting, desk closed`, text: count ? String(count) : undefined }
             if (!isOpen(project, day, hour)) return { className: 'cell-closed', title: `${when}: closed`, text: count ? String(count) : undefined }
             if (count < need) return { className: 'cell-short', text: String(count), title: `${when}: ${count} on shift, ${need} required (short)` }
             return { className: 'seq-0', text: String(count), title: `${when}: ${count} on shift, ${need} required` }

@@ -14,7 +14,7 @@ interface TeamPanelProps {
  */
 export function TeamPanel({ project, route, navigate }: TeamPanelProps) {
   const saved = project.saved
-  const hours = new Map(saved ? savedRows(saved).map((r) => [r.employeeId, r.hours]) : [])
+  const hours = new Map(saved ? savedRows(saved, project).map((r) => [r.employeeId, r.hours]) : [])
   const slots = colorSlots(project, project.employees.map((e) => e.id))
 
   return (

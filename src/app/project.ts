@@ -1,8 +1,10 @@
-import { ConfigError, DEFAULT_CONFIG, validateProblem } from '../core/config'
+import { ConfigError, DEFAULT_CONFIG, fmtHourRange, validateProblem } from '../core/config'
+import { dayVerdict, explainImpossibleDay } from '../core/diagnose'
 import type { Scenario } from '../core/io'
 import { normaliseRuleSettings, type RuleSetting } from '../core/rules/catalog'
 import {
   Availability,
+  DAY_NAMES,
   DAYS_PER_WEEK,
   HOURS_PER_DAY,
   WEEK_HOURS,
@@ -29,6 +31,14 @@ export interface Project {
   operatingHours: (OperatingWindow | null)[]
   /** 168 entries, `slotIndex(day, hour)`. */
   minCoverage: number[]
+  /**
+   * The weekly team meeting: week-hours (`slotIndex(day, hour)`), sorted, empty for none. It recurs
+   * every week, and the desk is closed while it runs: nobody is put at the desk then, whatever
+   * `minCoverage` says (that is kept, so removing the meeting brings it back; see {@link deskNeed}).
+   * Everyone on the schedule attends unless {@link ProjectEmployee.skipsMeeting}; for them the
+   * meeting counts toward their weekly hours.
+   */
+  meetingSlots: number[]
   shiftRules: ShiftRules
   employees: ProjectEmployee[]
   rules: RuleSetting[]
@@ -95,6 +105,8 @@ export interface ProjectEmployee {
   availability: number[]
   /** On the schedule. Off keeps someone on the roster without scheduling them. */
   working: boolean
+  /** Can't attend the team meeting, so it doesn't count toward their hours. */
+  skipsMeeting: boolean
 }
 
 export type ShiftRules = Pick<
@@ -160,6 +172,7 @@ export function projectFromScenario(scenario: Scenario, search = DEFAULT_SEARCH)
     name: scenario.name,
     operatingHours: scenario.config.operatingHours.map((w) => (w ? { ...w } : null)),
     minCoverage: Array.from(scenario.config.minCoverage),
+    meetingSlots: [],
     shiftRules: shiftRulesOf(scenario.config),
     employees: scenario.employees.map((e) => ({
       id: e.id,
@@ -168,6 +181,7 @@ export function projectFromScenario(scenario: Scenario, search = DEFAULT_SEARCH)
       targetWeeklyHours: e.targetWeeklyHours,
       availability: Array.from(e.availability),
       working: true,
+      skipsMeeting: false,
     })),
     rules: scenario.rules.map((r) => ({ ...r })),
     threshold: scenario.threshold,
@@ -176,11 +190,82 @@ export function projectFromScenario(scenario: Scenario, search = DEFAULT_SEARCH)
   }
 }
 
-/** What the solver sees: the people working. Results are indexed in {@link workingEmployees}' order. */
+/**
+ * What the solver sees: the people working. Results are indexed in {@link workingEmployees}' order.
+ *
+ * The desk is closed during the team meeting: those hours need, and allow, nobody. The solver only
+ * places desk hours, so for anyone attending, the meeting's hours come off their weekly target and
+ * maximum.
+ */
 export function projectToProblem(project: Project): { employees: Employee[]; config: ScheduleConfig } {
   const { employees, config } = projectRoster(project)
-  const working = new Set(workingEmployees(project).map((e) => e.id))
-  return { employees: employees.filter((e) => working.has(e.id)), config }
+  const working = new Map(workingEmployees(project).map((e) => [e.id, e]))
+  const minCoverage = config.minCoverage.slice()
+  for (const slot of project.meetingSlots) minCoverage[slot] = 0
+  return {
+    employees: employees
+      .filter((e) => working.has(e.id))
+      .map((e) => {
+        const hours = meetingSlotsFor(project, working.get(e.id)!).length
+        if (hours === 0) return e
+        return {
+          ...e,
+          maxWeeklyHours: Math.max(0, e.maxWeeklyHours - hours),
+          targetWeeklyHours: Math.max(0, e.targetWeeklyHours - hours),
+        }
+      }),
+    config: { ...config, minCoverage },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The team meeting.
+// ---------------------------------------------------------------------------
+
+/** The meeting hours someone attends: none if they skip it. */
+export function meetingSlotsFor(project: Pick<Project, 'meetingSlots'>, employee: Pick<ProjectEmployee, 'skipsMeeting'> | undefined): number[] {
+  return employee && !employee.skipsMeeting ? project.meetingSlots : []
+}
+
+/** Hours of team meeting each week counted toward `employeeId`'s hours: 0 if they skip it or are gone. */
+export function meetingHoursFor(project: Pick<Project, 'meetingSlots' | 'employees'>, employeeId: string): number {
+  return meetingSlotsFor(project, project.employees.find((e) => e.id === employeeId)).length
+}
+
+/** People the desk needs at week-hour `slot`: what Coverage asks for, or none during the team meeting. */
+export function deskNeed(project: Pick<Project, 'minCoverage' | 'meetingSlots'>, slot: number): number {
+  return project.meetingSlots.includes(slot) ? 0 : (project.minCoverage[slot] ?? 0)
+}
+
+/** Whether `employeeId` is at the team meeting during week-hour `slot`. */
+export function inMeeting(project: Pick<Project, 'meetingSlots' | 'employees'>, employeeId: string, slot: number): boolean {
+  return meetingSlotsFor(project, project.employees.find((e) => e.id === employeeId)).includes(slot)
+}
+
+/** Marks (`on`) or unmarks week-hours as team meeting. */
+export function paintMeeting(project: Project, slots: Iterable<number>, on: boolean): Project {
+  const next = new Set(project.meetingSlots)
+  for (const slot of slots) {
+    if (!(Number.isInteger(slot) && slot >= 0 && slot < WEEK_HOURS)) continue
+    if (on) next.add(slot)
+    else next.delete(slot)
+  }
+  if (next.size === project.meetingSlots.length && project.meetingSlots.every((s) => next.has(s))) return project
+  return { ...project, meetingSlots: [...next].sort((a, b) => a - b) }
+}
+
+/** The meeting as `'Tue 2pm–3pm'` runs, one per unbroken stretch each day; empty for none. */
+export function meetingText(meetingSlots: readonly number[]): string {
+  return meetingShifts({ meetingSlots: [...meetingSlots] }, { employeeId: '', employeeName: '', targetWeeklyHours: 0 })
+    .map((s) => `${DAY_NAMES[s.day]} ${fmtHourRange(s.startHour, s.endHour)}`)
+    .join(', ')
+}
+
+/** The team meeting as one shift per unbroken run of hours each day, for someone who attends. */
+export function meetingShifts(project: Pick<Project, 'meetingSlots'>, member: SavedMember): SavedShift[] {
+  const masks = new Array<number>(DAYS_PER_WEEK).fill(0)
+  for (const slot of project.meetingSlots) masks[Math.floor(slot / HOURS_PER_DAY)] |= 1 << slot % HOURS_PER_DAY
+  return shiftsFromMasks(masks, member)
 }
 
 /** The employees on the schedule, in roster order. */
@@ -226,20 +311,69 @@ export function projectToScenario(project: Project): Scenario {
  */
 export function solveKey(p: Project): string {
   return JSON.stringify([
-    p.operatingHours, p.minCoverage, p.shiftRules, p.employees, p.rules, p.threshold, p.search.useThreshold,
+    p.operatingHours, p.minCoverage, p.meetingSlots, p.shiftRules, p.employees, p.rules, p.threshold, p.search.useThreshold,
   ])
 }
 
-/** Every reason the solver would refuse this project, or an empty list. */
+/**
+ * Every reason the solver would refuse this project, or an empty list. Includes days the team
+ * meeting makes impossible to staff (see {@link meetingProblems}), since no search could succeed.
+ */
 export function projectProblems(project: Project): string[] {
   const { employees, config } = projectToProblem(project)
   try {
     validateProblem(employees, config)
-    return []
   } catch (error) {
     if (error instanceof ConfigError) return error.problems
     throw error
   }
+  return meetingProblems(project)
+}
+
+/** Recent {@link meetingProblems} answers, by what they depend on: they're asked for on every edit. */
+const meetingProblemCache = new Map<string, string[]>()
+
+/**
+ * Days the team meeting makes impossible to staff: the day can be staffed without the meeting, but
+ * not with the desk closed for it (typically because the hours left either side don't fit the shift
+ * lengths). Only days proven impossible are listed; each solve has a small time budget, and a day
+ * it can't settle in time is left out rather than guessed at. Empty when there's no meeting, or the
+ * project has other problems (those are reported first).
+ */
+export function meetingProblems(project: Project, maxMillisPerDay = 150): string[] {
+  if (project.meetingSlots.length === 0) return []
+  const withMeeting = projectToProblem(project)
+  const without = projectToProblem({ ...project, meetingSlots: [] })
+  if (withMeeting.employees.length === 0) return []
+  const key = JSON.stringify([withMeeting.employees.map((e) => [Array.from(e.availability), e.maxWeeklyHours]), project.minCoverage, project.meetingSlots, project.shiftRules, project.operatingHours])
+  const cached = meetingProblemCache.get(key)
+  if (cached) return cached
+
+  const problems: string[] = []
+  try {
+    validateProblem(withMeeting.employees, withMeeting.config)
+    validateProblem(without.employees, without.config)
+  } catch {
+    return []
+  }
+  for (let day = 0; day < DAYS_PER_WEEK; day++) {
+    const meetingHours = project.meetingSlots.filter((slot) => Math.floor(slot / HOURS_PER_DAY) === day)
+    if (meetingHours.length === 0) continue
+    // Closing hours outside opening hours changes nothing: nobody works them anyway.
+    if (!meetingHours.some((slot) => isOpen(project, day, slot % HOURS_PER_DAY))) continue
+    if (!withMeeting.config.minCoverage.some((n, slot) => n > 0 && Math.floor(slot / HOURS_PER_DAY) === day)) continue
+    if (dayVerdict(withMeeting.employees, withMeeting.config, day, maxMillisPerDay) !== 'impossible') continue
+    if (dayVerdict(without.employees, without.config, day, maxMillisPerDay) !== 'possible') continue
+    const meeting = meetingText(meetingHours)
+    const detail = explainImpossibleDay(withMeeting.employees, withMeeting.config, day, maxMillisPerDay)
+    problems.push(
+      `The team meeting (${meeting}) closes the desk in a way ${DAY_NAMES[day]} can't be staffed around. ${detail} ` +
+        `Without the meeting it works: move the meeting to the start or end of the day, or change the shift rules in Settings.`,
+    )
+  }
+  if (meetingProblemCache.size > 50) meetingProblemCache.clear()
+  meetingProblemCache.set(key, problems)
+  return problems
 }
 
 export function isOpen(project: Project, day: number, hour: number): boolean {
@@ -349,6 +483,7 @@ export function newEmployee(project: Project): ProjectEmployee {
     targetWeeklyHours: 20,
     availability,
     working: true,
+    skipsMeeting: false,
   }
 }
 
@@ -404,22 +539,32 @@ export function removeSavedSchedule(project: Project): Project {
 export interface SavedRow extends SavedMember {
   shifts: SavedShift[]
   offDesk: SavedShift[]
+  /** The team meeting, if they attend it. */
+  meeting: SavedShift[]
   deskHours: number
   offDeskHours: number
-  /** Desk plus off-desk. */
+  meetingHours: number
+  /** Desk, off-desk and team meeting. */
   hours: number
 }
 
 export const shiftHours = (shifts: readonly SavedShift[]) => shifts.reduce((sum, s) => sum + s.endHour - s.startHour, 0)
 
-/** One row per team member of a saved schedule, in roster order, with their shifts and hours. */
-export function savedRows(saved: SavedSchedule): SavedRow[] {
+/**
+ * One row per team member of a saved schedule, in roster order, with their shifts and hours. The
+ * team meeting comes from `project` as it is now, since it recurs every week; without one, nobody
+ * has meeting hours.
+ */
+export function savedRows(saved: SavedSchedule, project?: Pick<Project, 'meetingSlots' | 'employees'>): SavedRow[] {
   return saved.team.map((member) => {
     const shifts = saved.shifts.filter((s) => s.employeeId === member.employeeId)
     const offDesk = saved.offDesk.filter((s) => s.employeeId === member.employeeId)
+    const attends = project !== undefined && meetingHoursFor(project, member.employeeId) > 0
+    const meeting = attends ? meetingShifts(project, member) : []
     const deskHours = shiftHours(shifts)
     const offDeskHours = shiftHours(offDesk)
-    return { ...member, shifts, offDesk, deskHours, offDeskHours, hours: deskHours + offDeskHours }
+    const meetingHours = shiftHours(meeting)
+    return { ...member, shifts, offDesk, meeting, deskHours, offDeskHours, meetingHours, hours: deskHours + offDeskHours + meetingHours }
   })
 }
 
@@ -432,8 +577,8 @@ export interface WantingRow extends SavedRow {
 }
 
 /** Everyone on a saved schedule still below their weekly target, in roster order. */
-export function stillWantingHours(saved: SavedSchedule): WantingRow[] {
-  return savedRows(saved)
+export function stillWantingHours(saved: SavedSchedule, project?: Pick<Project, 'meetingSlots' | 'employees'>): WantingRow[] {
+  return savedRows(saved, project)
     .filter((row) => row.hours < row.targetWeeklyHours)
     .map((row) => ({ ...row, wants: row.targetWeeklyHours - row.hours }))
 }
@@ -485,7 +630,7 @@ export function paintOffDesk(project: Project, employeeId: string, slots: Iterab
     const day = Math.floor(slot / HOURS_PER_DAY)
     const bit = 1 << (slot % HOURS_PER_DAY)
     if (day < 0 || day >= DAYS_PER_WEEK || desk[day] & bit) continue
-    if (on && !canPaintOffDesk(project, slot)) continue
+    if (on && (!canPaintOffDesk(project, slot) || inMeeting(project, employeeId, slot))) continue
     hours[day] = on ? hours[day] | bit : hours[day] & ~bit
   }
   if (hours.join() === before) return project
@@ -601,7 +746,7 @@ export function coverFromOffDesk(project: Project, slots: Iterable<number>, excl
     const prefers = (id: string) => project.employees.find((e) => e.id === id)?.availability[slot] === Availability.Preferred
     pickable.sort((a, b) => Number(prefers(b.employeeId)) - Number(prefers(a.employeeId)))
     for (const m of pickable) {
-      if (staffed[slot] >= (project.minCoverage[slot] ?? 0)) break
+      if (staffed[slot] >= deskNeed(project, slot)) break
       moves.set(m.employeeId, [...(moves.get(m.employeeId) ?? []), slot])
       staffed[slot]++
     }
@@ -655,7 +800,8 @@ export function deskPaintBlock(project: Project, saved: SavedSchedule, employeeI
   const day = Math.floor(slot / HOURS_PER_DAY)
   const hour = slot % HOURS_PER_DAY
   if (saved.shifts.some((s) => s.employeeId === employeeId && s.day === day && hour >= s.startHour && hour < s.endHour)) return 'already at the desk'
-  const need = project.minCoverage[slot] ?? 0
+  if (project.meetingSlots.includes(slot)) return 'the desk is closed for the team meeting'
+  const need = deskNeed(project, slot)
   if (need === 0) return 'no coverage needed'
   const employee = project.employees.find((e) => e.id === employeeId)
   if (!employee) return 'no longer on the team'
@@ -711,7 +857,7 @@ export interface CoverageGap extends ShiftBlock {
 /** Hours whose desk headcount is below what Coverage asks for, as unbroken stretches per day. */
 export function coverageGaps(project: Project, saved: SavedSchedule): CoverageGap[] {
   const staffed = deskHeadcount(saved)
-  const missing = (day: number, hour: number) => Math.max(0, (project.minCoverage[slotIndex(day, hour)] ?? 0) - staffed[slotIndex(day, hour)])
+  const missing = (day: number, hour: number) => Math.max(0, deskNeed(project, slotIndex(day, hour)) - staffed[slotIndex(day, hour)])
   const gaps: CoverageGap[] = []
   for (let day = 0; day < DAYS_PER_WEEK; day++) {
     for (let h = 0; h < HOURS_PER_DAY; h++) {
@@ -750,13 +896,15 @@ export interface GapCandidate {
  */
 export function gapCandidates(project: Project, saved: SavedSchedule, gap: ShiftBlock, exclude: ReadonlySet<string> = new Set()): GapCandidate[] {
   const out: GapCandidate[] = []
-  for (const row of savedRows(saved)) {
+  for (const row of savedRows(saved, project)) {
     if (exclude.has(row.employeeId)) continue
     const employee = project.employees.find((e) => e.id === row.employeeId)
     if (!employee) continue
-    const busy = dayMasks([...row.shifts, ...row.offDesk], row.employeeId)[gap.day]
+    const working = dayMasks([...row.shifts, ...row.offDesk], row.employeeId)[gap.day]
+    // The meeting keeps them busy, but like the solver, the daily limit counts only desk and off-desk hours.
+    const busy = working | dayMasks(row.meeting, row.employeeId)[gap.day]
     const free = (h: number) => !(busy & (1 << h)) && employee.availability[slotIndex(gap.day, h)] !== Availability.Unavailable
-    const room = Math.min(employee.maxWeeklyHours - row.hours, project.shiftRules.maxDailyHours - countBits(busy))
+    const room = Math.min(employee.maxWeeklyHours - row.hours, project.shiftRules.maxDailyHours - countBits(working))
     if (room <= 0) continue
 
     // Longest free stretch inside the gap, preferring more preferred hours on a tie.
@@ -797,9 +945,9 @@ export function gapCandidates(project: Project, saved: SavedSchedule, gap: Shift
   )
 }
 
-/** Off-desk hours go only in hours Coverage marks as needing someone. */
+/** Off-desk hours go only in hours the desk needs someone, so never during the team meeting. */
 export function canPaintOffDesk(project: Project, slot: number): boolean {
-  return (project.minCoverage[slot] ?? 0) > 0
+  return deskNeed(project, slot) > 0
 }
 
 /** Removes every off-desk shift of one person. */
@@ -898,6 +1046,10 @@ function legacyExcluded(raw: unknown, weekStart: unknown): Set<string> {
   return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
 }
 
+/** Meeting hours from storage: valid, distinct week-hours, sorted. Older saves have none. */
+const normaliseMeeting = (raw: unknown): number[] =>
+  Array.isArray(raw) ? [...new Set(raw.filter((s): s is number => Number.isInteger(s) && s >= 0 && s < WEEK_HOURS))].sort((a, b) => a - b) : []
+
 const isGrid = (value: unknown): value is number[] =>
   Array.isArray(value) && value.length === WEEK_HOURS && value.every((v) => Number.isInteger(v) && v >= 0)
 
@@ -925,6 +1077,7 @@ export function normaliseProject(raw: unknown): Project | null {
       targetWeeklyHours: e.targetWeeklyHours,
       availability: e.availability,
       working: typeof e.working === 'boolean' ? e.working : !out.has(e.id),
+      skipsMeeting: e.skipsMeeting === true,
     })
   }
   const saved = normaliseSaved(p.saved)
@@ -935,6 +1088,7 @@ export function normaliseProject(raw: unknown): Project | null {
     // Opening hours follow coverage now; older saves could hold hours that needed nobody.
     operatingHours: windowsFromCoverage(p.minCoverage),
     minCoverage: p.minCoverage,
+    meetingSlots: normaliseMeeting(p.meetingSlots),
     shiftRules: { ...shiftRulesOf(DEFAULT_CONFIG), ...p.shiftRules },
     employees,
     rules: normaliseRuleSettings(p.rules),

@@ -4,6 +4,7 @@ import { Availability, DAY_NAMES, WEEK_HOURS } from '../../core/types'
 import { initials } from '../people'
 import {
   isOpen,
+  meetingText,
   newId,
   fillEmptyOpenHours,
   paintGrid,
@@ -89,7 +90,7 @@ export function EmployeePage({ project, update, navigate, id, tab }: EmployeePag
       </div>
 
       {/* Keyed so a half-filled form resets when another employee is opened. */}
-      {tab === 'details' && <DetailsTab key={employee.id} update={update} employee={employee} working={working} navigate={navigate} />}
+      {tab === 'details' && <DetailsTab key={employee.id} project={project} update={update} employee={employee} working={working} navigate={navigate} />}
       {tab === 'availability' && <AvailabilityTab project={project} update={update} employee={employee} />}
     </div>
   )
@@ -101,7 +102,9 @@ interface TabProps {
   employee: ProjectEmployee
 }
 
-function DetailsTab({ update, employee, working, navigate }: Omit<TabProps, "project"> & { working: boolean; navigate: (route: Route) => void }) {
+function DetailsTab({ project, update, employee, working, navigate }: TabProps & { working: boolean; navigate: (route: Route) => void }) {
+  const meeting = meetingText(project.meetingSlots)
+  const meetingHours = project.meetingSlots.length
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   const duplicate = () => {
@@ -131,6 +134,26 @@ function DetailsTab({ update, employee, working, navigate }: Omit<TabProps, "pro
           <span className="toggle-text">
             <span className="toggle-label">On the schedule</span>
             <span className="toggle-hint">Off keeps them on the team without scheduling them.</span>
+          </span>
+        </label>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={!employee.skipsMeeting}
+            disabled={meetingHours === 0}
+            onChange={(e) => update((p) => updateEmployee(p, employee.id, { skipsMeeting: !e.target.checked }))}
+          />
+          <span className="toggle-text">
+            <span className="toggle-label">Attends the team meeting</span>
+            <span className="toggle-hint">
+              {meetingHours === 0
+                ? 'No team meeting is set. Mark one on the Coverage step.'
+                : employee.skipsMeeting
+                  ? `Can't make it (${meeting}), so it doesn't count toward their hours. The desk is closed then either way.`
+                  : `${meeting} every week: ${meetingHours}h counted toward their hours. The desk is closed then.`}
+            </span>
           </span>
         </label>
       </Card>

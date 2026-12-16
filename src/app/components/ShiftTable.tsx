@@ -10,7 +10,16 @@ export interface ShiftTableBlock {
   notPreferred?: boolean
   /** Off-desk work: paid, but not at the desk and not counted toward coverage. */
   offDesk?: boolean
+  /** The weekly team meeting: counted in their hours, but not at the desk. */
+  meeting?: boolean
 }
+
+/** Extra classes for a block: hollow when it isn't desk cover. */
+export const blockClasses = (b: ShiftTableBlock) =>
+  `${b.notPreferred ? ' has-not-preferred' : ''}${b.offDesk || b.meeting ? ' is-off-desk' : ''}${b.meeting ? ' is-meeting' : ''}`
+
+/** What kind of non-desk block this is, or `undefined` for a desk shift. */
+export const blockKind = (b: ShiftTableBlock) => (b.meeting ? 'Team meeting' : b.offDesk ? 'Off desk' : undefined)
 
 export interface ShiftTableRow {
   key: string
@@ -54,17 +63,17 @@ export function ShiftTable({ dayLabels, rows }: { dayLabels: readonly string[]; 
                       .sort((a, b) => a.startHour - b.startHour)
                       .map((b) => {
                         const notes = [
-                          b.offDesk && 'Off desk',
+                          blockKind(b),
                           b.notPreferred && 'Includes hours this employee marked not preferred',
                         ].filter(Boolean)
                         return (
                           <span
                             key={b.startHour}
-                            className={`shift-chip${b.notPreferred ? ' has-not-preferred' : ''}${b.offDesk ? ' is-off-desk' : ''}`}
+                            className={`shift-chip${blockClasses(b)}`}
                             title={notes.length ? notes.join('. ') : undefined}
                           >
                             {fmtHourRange(b.startHour, b.endHour)}
-                            {b.offDesk && <span className="chip-note"> · off desk</span>}
+                            {blockKind(b) && <span className="chip-note"> · {blockKind(b)!.toLowerCase()}</span>}
                           </span>
                         )
                       })}

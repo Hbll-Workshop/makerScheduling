@@ -45,7 +45,7 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
   }
 
   const download = (kind: 'grid' | 'shifts') =>
-    downloadFile(scheduleFileName(project.name, kind), kind === 'grid' ? weekGridCsv(saved) : shiftListCsv(saved), 'text/csv;charset=utf-8')
+    downloadFile(scheduleFileName(project.name, kind), kind === 'grid' ? weekGridCsv(saved, project) : shiftListCsv(saved, project), 'text/csv;charset=utf-8')
 
   const gaps = coverageGaps(project, saved)
 
@@ -117,13 +117,17 @@ function SavedShifts({ project, saved }: { project: Project; saved: SavedSchedul
   return (
     <ScheduleShifts
       dayLabels={DAY_NAMES}
-      rows={savedRows(saved).map((row, i) => ({
+      rows={savedRows(saved, project).map((row, i) => ({
         key: row.employeeId,
         name: row.employeeName,
         hours: row.hours,
         target: row.targetWeeklyHours,
         slot: slots[i],
-        blocks: [...row.shifts.map(blockOf), ...row.offDesk.map((s) => ({ ...blockOf(s), offDesk: true }))],
+        blocks: [
+          ...row.shifts.map(blockOf),
+          ...row.offDesk.map((s) => ({ ...blockOf(s), offDesk: true })),
+          ...row.meeting.map((s) => ({ ...blockOf(s), meeting: true })),
+        ],
       }))}
     />
   )

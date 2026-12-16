@@ -27,7 +27,7 @@ export function stepStates(project: Project, freshResults: boolean, problems = p
       ? 'todo'
       : coverageGaps(project, project.saved).length > 0
         ? 'attention'
-        : stillWantingHours(project.saved).length === 0 ? 'done' : 'todo',
+        : stillWantingHours(project.saved, project).length === 0 ? 'done' : 'todo',
     schedule: project.saved ? 'done' : 'todo',
   }
 }

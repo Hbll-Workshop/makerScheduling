@@ -35,6 +35,7 @@
   --avail-preferred: #2a78d6;
   --avail-not-preferred: #eb6834;
   --avail-unavailable: #e9eff2;
+  --meeting: #8b4fd8;
 
   --seq-1: #cde2fb;
   --seq-2: #9ec5f4;
@@ -130,6 +131,7 @@
   --avail-preferred: #3987e5;
   --avail-not-preferred: #d95926;
   --avail-unavailable: #223036;
+  --meeting: #b085f0;
 
   --seq-1: #104281;
   --seq-2: #1c5cab;
@@ -583,6 +585,19 @@ dialog.modal::backdrop { background: rgba(10, 10, 14, 0.4); }
 /* Understaffed. Solver output never has this — hard constraints are structural — so it would
    only appear if that guarantee broke, which is exactly when it must be impossible to miss. */
 .cell-short { background: var(--critical); color: #ffffff; font-weight: 700; }
+
+/* The weekly team meeting: a thick outline with a corner tab, over whatever the cell shows. */
+.week-cell.cell-meeting { position: relative; box-shadow: inset 0 0 0 3px var(--meeting); }
+.week-cell.cell-meeting::after {
+  content: ''; position: absolute; top: 0; right: 0; width: 0; height: 0;
+  border-top: 9px solid var(--meeting); border-left: 9px solid transparent;
+}
+.swatch.cell-meeting { box-shadow: inset 0 0 0 2px var(--meeting); background: var(--surface-2); }
+.week-cell.od-meeting { background: color-mix(in srgb, var(--meeting) 22%, var(--surface)); color: var(--text); font-size: 10.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.swatch.od-meeting { background: color-mix(in srgb, var(--meeting) 22%, var(--surface)); box-shadow: inset 0 0 0 1px var(--meeting); }
+.shift-chip.is-off-desk.is-meeting { border-style: dashed; border-color: var(--meeting); }
+.timeline-bar.is-off-desk.is-meeting { box-shadow: inset 0 0 0 1.5px var(--meeting); background-image: none; }
+.calendar-shift.is-off-desk.is-meeting { border-color: var(--meeting); border-style: dashed; background-image: none; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px var(--s-4); font-size: 12.5px; color: var(--text-2); }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }

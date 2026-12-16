@@ -217,7 +217,23 @@ function blockedReason(employee: Employee, config: ScheduleConfig, day: number, 
   return `no shift within the shift rules (${shiftLimits(config)}) covers it`
 }
 
-type Verdict = 'possible' | 'impossible' | 'unknown'
+export type Verdict = 'possible' | 'impossible' | 'unknown'
+
+/**
+ * Whether `day` can be staffed on its own (a relaxation of the real week: if it's impossible here,
+ * it's impossible there), within `maxMillis`.
+ */
+export function dayVerdict(employees: Employee[], config: ScheduleConfig, day: number, maxMillis: number): Verdict {
+  return dayAlone(employees, config, day, 0, HOURS_PER_DAY, Date.now() + maxMillis)
+}
+
+/**
+ * For a day {@link dayVerdict} found impossible: the shortest stretch of it that can't be covered,
+ * who is available then and what the shift rules are, in plain words.
+ */
+export function explainImpossibleDay(employees: Employee[], config: ScheduleConfig, day: number, maxMillis: number): string {
+  return explainDay(employees, config, buildProblemContext(employees, config), day, Date.now() + maxMillis)
+}
 
 /**
  * Whether `day` can be staffed on its own with coverage kept only for hours `[from, to)`. Every

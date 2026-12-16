@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
 import { DAYS_PER_WEEK } from '../../core/types'
 import { personClass } from '../people'
-import type { ShiftTableRow } from './ShiftTable'
+import { blockClasses, blockKind, type ShiftTableRow } from './ShiftTable'
 
 /** The hours the axis spans: `hours` if given, widened to take in every shift. */
 function axisRange(rows: ShiftTableRow[], hours?: { from: number; to: number }): { from: number; to: number } {
@@ -72,17 +72,17 @@ export function ShiftTimeline({ dayLabels, rows, hours }: ShiftTimelineProps) {
                       const range = fmtHourRange(b.startHour, b.endHour)
                       const notes = [
                         `${row.name}, ${dayLabels[day]}, ${range} (${b.endHour - b.startHour}h)`,
-                        b.offDesk && 'Off desk',
+                        blockKind(b),
                         b.notPreferred && 'Includes hours this employee marked not preferred',
                       ].filter(Boolean)
                       return (
                         <span
                           key={`${row.key}-${b.startHour}`}
-                          className={`timeline-bar ${personClass(row.slot ?? 0)}${b.notPreferred ? ' has-not-preferred' : ''}${b.offDesk ? ' is-off-desk' : ''}`}
+                          className={`timeline-bar ${personClass(row.slot ?? 0)}${blockClasses(b)}`}
                           style={{ gridColumn: `${column(b.startHour)} / ${column(b.endHour)}`, gridRow: lane + 1 }}
                           title={notes.join('. ')}
                         >
-                          <span className="timeline-name">{row.name}</span> {b.offDesk ? `off desk ${range}` : range}
+                          <span className="timeline-name">{row.name}</span> {blockKind(b) ? `${blockKind(b)!.toLowerCase()} ${range}` : range}
                         </span>
                       )
                     }),

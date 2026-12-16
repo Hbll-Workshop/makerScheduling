@@ -10,6 +10,7 @@ import {
   clearPersonOffDesk,
   coverageGaps,
   deskHeadcount,
+  deskNeed,
   deskPaintBlock,
   eraseDeskHours,
   gapCandidates,
@@ -59,8 +60,8 @@ const covers = (shifts: readonly SavedShift[], day: number, hour: number) =>
  */
 export function EditPage({ project, update, navigate }: EditPageProps) {
   const saved = project.saved
-  const rows = saved ? savedRows(saved) : []
-  const wanting = saved ? stillWantingHours(saved) : []
+  const rows = saved ? savedRows(saved, project) : []
+  const wanting = saved ? stillWantingHours(saved, project) : []
   const [chosen, setChosen] = useState(() => wanting[0]?.employeeId ?? rows[0]?.employeeId ?? '')
   const [brush, setBrush] = useState<Brush>('desk')
   /** `employeeId@slot` for desk hours erased on this visit, so nobody is suggested straight back into them. */
@@ -185,7 +186,8 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
           </div>
 
           <p className="hint">
-            {row.employeeName}: {row.deskHours}h at the desk + {row.offDeskHours}h off desk = <strong>{row.hours}h</strong> of a{' '}
+            {row.employeeName}: {row.deskHours}h at the desk + {row.offDeskHours}h off desk
+            {row.meetingHours > 0 && ` + ${row.meetingHours}h team meeting`} = <strong>{row.hours}h</strong> of a{' '}
             {row.targetWeeklyHours}h target
             {row.hours < row.targetWeeklyHours
               ? ` (${row.targetWeeklyHours - row.hours}h more wanted).`
@@ -202,8 +204,15 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
             onPaint={paint}
             describe={(slot, day, hour) => {
               const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
+              const meeting = covers(row.meeting, day, hour)
               if (covers(row.shifts, day, hour)) {
-                return { className: `od-desk ${person}`, text: 'Desk', title: `${at}: at the desk`, disabled: brush !== 'erase' }
+                // Only if the meeting moved after the schedule was chosen.
+                const clash = project.meetingSlots.includes(slot) ? '; the desk is closed for the team meeting then' : ''
+                return { className: `od-desk ${person}${clash ? ' cell-meeting' : ''}`, text: 'Desk', title: `${at}: at the desk${clash}`, disabled: brush !== 'erase' }
+              }
+              if (project.meetingSlots.includes(slot) && !covers(row.offDesk, day, hour)) {
+                const who = meeting ? 'at the team meeting' : 'not attending the team meeting'
+                return { className: 'od-meeting', text: 'Meeting', title: `${at}: ${who}; the desk is closed`, disabled: true }
               }
               if (covers(row.offDesk, day, hour)) {
                 // The Desk brush can turn off-desk hours into desk hours, where the desk is short.
@@ -213,7 +222,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
               if (!canPaintOffDesk(project, slot)) return { className: 'od-closed', title: `${at}: no coverage needed`, disabled: true }
               const level = employee ? employee.availability[slotIndex(day, hour)] : Availability.Preferred
               if (level === Availability.Unavailable) return { className: 'od-unavailable', title: `${at}: unavailable`, disabled: true }
-              const short = (project.minCoverage[slot] ?? 0) - staffed[slot]
+              const short = deskNeed(project, slot) - staffed[slot]
               const np = level === Availability.NotPreferred
               const base = np ? 'od-free od-free-np' : 'od-free'
               const free = np ? 'free (not preferred)' : 'free'
@@ -227,6 +236,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
           <div className="legend">
             <span className="legend-item"><span className={`swatch od-desk ${person}`} /> At the desk</span>
             <span className="legend-item"><span className={`swatch od-off ${person}`} /> Off desk</span>
+            {project.meetingSlots.length > 0 && <span className="legend-item"><span className="swatch od-meeting" /> Team meeting (desk closed)</span>}
             <span className="legend-item"><span className="swatch od-free od-short" /> Free, desk short (“Needed”)</span>
             <span className="legend-item"><span className="swatch od-free" /> Free, desk fully staffed</span>
             <span className="legend-item"><span className="swatch od-free od-free-np" /> Free, not preferred</span>
@@ -242,7 +252,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
 
       <Card
         title="Still want hours"
-        description="People whose desk and off-desk hours are below their weekly target."
+        description="People whose desk, off-desk and team meeting hours are below their weekly target."
       >
         {wanting.length === 0 ? (
           <p className="hint">Everyone has reached their weekly target.</p>
@@ -299,6 +309,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
                 <th scope="col">Employee</th>
                 <th scope="col" className="num">Desk</th>
                 <th scope="col">Off-desk shifts</th>
+                {project.meetingSlots.length > 0 && <th scope="col" className="num">Meeting</th>}
                 <th scope="col" className="num">Total</th>
               </tr>
             </thead>
@@ -336,6 +347,9 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
                         </div>
                       )}
                     </td>
+                    {project.meetingSlots.length > 0 && (
+                      <td className="num">{r.meetingHours > 0 ? `${r.meetingHours}h` : <span className="hint">Skips</span>}</td>
+                    )}
                     <td className="num">
                       <div>{r.hours}h</div>
                       <div className="hours-target">
