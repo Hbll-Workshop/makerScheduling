@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
 import { Availability, DAY_NAMES, DAYS_PER_WEEK, HOURS_PER_DAY, slotIndex } from '../../core/types'
-import { colorSlots, personClass } from '../people'
+import { colorSlots, initials, personClass } from '../people'
 import {
   assignDesk,
   canPaintOffDesk,
@@ -89,6 +89,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
   const used = shiftHours(saved.offDesk)
   const gaps = coverageGaps(project, saved)
   const staffed = deskHeadcount(saved)
+  const team = rows.map((r, i) => ({ id: r.employeeId, name: r.employeeName, initials: initials(r.employeeName), person: personClass(slots[i] ?? 0) }))
 
   const restore = () => {
     setTakenOff(new Set())
@@ -198,40 +199,49 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
             {!employee && ' They are no longer on the team, so their availability is unknown.'}
           </p>
 
-          <WeekGrid
-            label={`${row.employeeName}'s week`}
-            hours={shown}
-            onPaint={paint}
-            describe={(slot, day, hour) => {
-              const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
-              const meeting = covers(row.meeting, day, hour)
-              if (covers(row.shifts, day, hour)) {
-                // Only if the meeting moved after the schedule was chosen.
-                const clash = project.meetingSlots.includes(slot) ? '; the desk is closed for the team meeting then' : ''
-                return { className: `od-desk ${person}${clash ? ' cell-meeting' : ''}`, text: 'Desk', title: `${at}: at the desk${clash}`, disabled: brush !== 'erase' }
-              }
-              if (project.meetingSlots.includes(slot) && !covers(row.offDesk, day, hour)) {
-                const who = meeting ? 'at the team meeting' : 'not attending the team meeting'
-                return { className: 'od-meeting', text: 'Meeting', title: `${at}: ${who}; the desk is closed`, disabled: true }
-              }
-              if (covers(row.offDesk, day, hour)) {
-                // The Desk brush can turn off-desk hours into desk hours, where the desk is short.
-                const toDesk = brush === 'desk' && deskPaintBlock(project, saved, row.employeeId, slot, staffed) === null
-                return { className: `od-off ${person}`, text: 'Off desk', title: `${at}: off desk`, disabled: brush === 'off-desk' || (brush === 'desk' && !toDesk) }
-              }
-              if (!canPaintOffDesk(project, slot)) return { className: 'od-closed', title: `${at}: no coverage needed`, disabled: true }
-              const level = employee ? employee.availability[slotIndex(day, hour)] : Availability.Preferred
-              if (level === Availability.Unavailable) return { className: 'od-unavailable', title: `${at}: unavailable`, disabled: true }
-              const short = deskNeed(project, slot) - staffed[slot]
-              const np = level === Availability.NotPreferred
-              const base = np ? 'od-free od-free-np' : 'od-free'
-              const free = np ? 'free (not preferred)' : 'free'
-              if (short > 0) {
-                return { className: `${base} od-short`, text: 'Needed', title: `${at}: ${free}; the desk needs ${short} more`, disabled: brush === 'erase' }
-              }
-              return { className: base, title: `${at}: ${free}; the desk is fully staffed`, disabled: brush !== 'off-desk' }
-            }}
-          />
+          <div className="edit-grids">
+            <div className="stack-sm">
+              <h4 className="section-label">{row.employeeName}'s week</h4>
+              <WeekGrid
+                label={`${row.employeeName}'s week`}
+                hours={shown}
+                onPaint={paint}
+                describe={(slot, day, hour) => {
+                  const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
+                  const meeting = covers(row.meeting, day, hour)
+                  if (covers(row.shifts, day, hour)) {
+                    // Only if the meeting moved after the schedule was chosen.
+                    const clash = project.meetingSlots.includes(slot) ? '; the desk is closed for the team meeting then' : ''
+                    return { className: `od-desk ${person}${clash ? ' cell-meeting' : ''}`, text: 'Desk', title: `${at}: at the desk${clash}`, disabled: brush !== 'erase' }
+                  }
+                  if (project.meetingSlots.includes(slot) && !covers(row.offDesk, day, hour)) {
+                    const who = meeting ? 'at the team meeting' : 'not attending the team meeting'
+                    return { className: 'od-meeting', text: 'Meeting', title: `${at}: ${who}; the desk is closed`, disabled: true }
+                  }
+                  if (covers(row.offDesk, day, hour)) {
+                    // The Desk brush can turn off-desk hours into desk hours, where the desk is short.
+                    const toDesk = brush === 'desk' && deskPaintBlock(project, saved, row.employeeId, slot, staffed) === null
+                    return { className: `od-off ${person}`, text: 'Off desk', title: `${at}: off desk`, disabled: brush === 'off-desk' || (brush === 'desk' && !toDesk) }
+                  }
+                  if (!canPaintOffDesk(project, slot)) return { className: 'od-closed', title: `${at}: no coverage needed`, disabled: true }
+                  const level = employee ? employee.availability[slotIndex(day, hour)] : Availability.Preferred
+                  if (level === Availability.Unavailable) return { className: 'od-unavailable', title: `${at}: unavailable`, disabled: true }
+                  const short = deskNeed(project, slot) - staffed[slot]
+                  const np = level === Availability.NotPreferred
+                  const base = np ? 'od-free od-free-np' : 'od-free'
+                  const free = np ? 'free (not preferred)' : 'free'
+                  if (short > 0) {
+                    return { className: `${base} od-short`, text: 'Needed', title: `${at}: ${free}; the desk needs ${short} more`, disabled: brush === 'erase' }
+                  }
+                  return { className: base, title: `${at}: ${free}; the desk is fully staffed`, disabled: brush !== 'off-desk' }
+                }}
+              />
+            </div>
+            <div className="stack-sm">
+              <h4 className="section-label">Who's on</h4>
+              <WhoIsOn project={project} saved={saved} team={team} hours={shown} staffed={staffed} chosen={row.employeeId} onChoose={setChosen} />
+            </div>
+          </div>
 
           <div className="legend">
             <span className="legend-item"><span className={`swatch od-desk ${person}`} /> At the desk</span>
@@ -242,6 +252,17 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
             <span className="legend-item"><span className="swatch od-free od-free-np" /> Free, not preferred</span>
             <span className="legend-item"><span className="swatch od-unavailable" /> Unavailable</span>
             <span className="legend-item"><span className="swatch od-closed" /> No coverage needed</span>
+          </div>
+          <div className="legend">
+            <span className="legend-item"><span className="who-chip">AB</span> At the desk</span>
+            <span className="legend-item"><span className="who-chip is-off">AB</span> Off desk</span>
+            <span className="legend-item"><span className="swatch cell-short" /> Desk short</span>
+            {team.map((m) => (
+              <span key={m.id} className="legend-item">
+                <span className={`swatch ${m.person}`} /> {m.name}
+                <span className="legend-note">{m.initials}</span>
+              </span>
+            ))}
           </div>
         </Card>
       )}
@@ -499,5 +520,75 @@ function SwitchedNote({ saved, switched, onDismiss }: SwitchedNoteProps) {
         {lines.map((line) => <li key={line}>{line}</li>)}
       </ul>
     </Callout>
+  )
+}
+
+interface TeamMember {
+  id: string
+  name: string
+  initials: string
+  person: string
+}
+
+interface WhoIsOnProps {
+  project: Project
+  saved: SavedSchedule
+  team: TeamMember[]
+  hours: { from: number; to: number }
+  staffed: number[]
+  chosen: string
+  onChoose: (employeeId: string) => void
+}
+
+/** How many people a cell shows by initials before the rest become "+n". */
+const CHIPS_PER_CELL = 3
+
+/**
+ * Everyone's week at once, beside the person being painted and on the same hour rows: each hour
+ * lists who is at the desk (solid) and who is off desk (outlined). Click someone to edit their week.
+ */
+function WhoIsOn({ project, saved, team, hours, staffed, chosen, onChoose }: WhoIsOnProps) {
+  const byId = new Map(team.map((m) => [m.id, m]))
+  const on = (shifts: readonly SavedShift[], day: number, hour: number) =>
+    team.filter((m) => covers(shifts.filter((s) => s.employeeId === m.id), day, hour))
+  return (
+    <WeekGrid
+      label="Who's on each hour"
+      hours={hours}
+      describe={(slot, day, hour) => {
+        const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
+        const desk = on(saved.shifts, day, hour)
+        const off = on(saved.offDesk, day, hour)
+        const names = [
+          desk.length > 0 && `at the desk: ${desk.map((m) => m.name).join(', ')}`,
+          off.length > 0 && `off desk: ${off.map((m) => m.name).join(', ')}`,
+        ].filter(Boolean)
+        const short = deskNeed(project, slot) - staffed[slot]
+        const meeting = project.meetingSlots.includes(slot)
+        const notes = [...names, meeting && 'team meeting, the desk is closed', !meeting && short > 0 && `the desk needs ${short} more`].filter(Boolean)
+        const title = `${at}: ${notes.length > 0 ? notes.join('; ') : 'nobody on'}`
+        const people = [...desk.map((m) => ({ m, off: false })), ...off.map((m) => ({ m, off: true }))]
+        const shown = people.length > CHIPS_PER_CELL ? people.slice(0, CHIPS_PER_CELL - 1) : people
+        const chips =
+          people.length === 0 ? (meeting ? 'Meeting' : undefined) : (
+            <>
+              {shown.map(({ m, off }) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`who-chip ${byId.get(m.id)!.person}${off ? ' is-off' : ''}${m.id === chosen ? ' is-chosen' : ''}`}
+                  title={`${m.name}, ${off ? 'off desk' : 'at the desk'}. Click to edit their week.`}
+                  onClick={() => onChoose(m.id)}
+                >
+                  {m.initials}
+                </button>
+              ))}
+              {shown.length < people.length && <span className="who-more">+{people.length - shown.length}</span>}
+            </>
+          )
+        const look = meeting ? 'od-meeting' : short > 0 ? 'who-short' : canPaintOffDesk(project, slot) || people.length > 0 ? '' : 'od-closed'
+        return { className: `who-cell ${look}`, text: chips, title }
+      }}
+    />
   )
 }

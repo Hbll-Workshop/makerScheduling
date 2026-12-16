@@ -159,6 +159,11 @@ hours in blue (striped orange if not preferred), unavailable hours in solid grey
 no coverage faintly hatched. The line above it adds up their desk and off-desk hours against their
 target, and warns if they're over their weekly maximum.
 
+**Who's on** sits beside it, on the same hour rows (below it on narrow screens), and shows the
+whole team at once: each hour lists everyone there by initials in their colour, solid at the desk
+and outlined off desk, with a red edge where the desk is still short. Hover for full names; click
+someone to edit their week instead.
+
 Any hour left with fewer people at the desk than Coverage asks for is listed below the grid, with
 up to three people who could take it and an **Assign** button. A suggestion is someone on the team
 who is available and not already working then, within their weekly maximum and the daily-hours

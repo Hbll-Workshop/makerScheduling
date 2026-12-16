@@ -1,11 +1,11 @@
-import { useEffect, useRef, type PointerEvent } from 'react'
+import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
 import { fmtHour } from '../../core/config'
 import { DAY_NAMES, DAYS_PER_WEEK, slotIndex } from '../../core/types'
 
 export interface CellAppearance {
   className: string
-  /** Short text drawn inside the cell (e.g. a headcount). */
-  text?: string
+  /** Short content drawn inside the cell (e.g. a headcount). */
+  text?: ReactNode
   /** Full description, shown on hover and read by screen readers. */
   title: string
   disabled?: boolean
