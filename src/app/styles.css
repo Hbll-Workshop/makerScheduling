@@ -917,3 +917,8 @@ span.who-chip { cursor: default; }
 .who-chip.is-drop-target { outline: 2px dashed var(--ink); outline-offset: 1px; animation: who-pulse 1s ease-in-out infinite; }
 @keyframes who-pulse { 50% { outline-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .who-chip.is-drop-target { animation: none; } }
+.who-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px var(--s-2); }
+.who-totals { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.who-totals strong { color: var(--text); font-weight: 600; }
+/* Both headings one line-height, so the two grids' hour rows stay level. */
+.edit-grids .section-label, .who-totals { line-height: 18px; }

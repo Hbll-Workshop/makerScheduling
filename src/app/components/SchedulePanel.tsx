@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { fmtHourRange } from '../../core/config'
 import { DAY_NAMES } from '../../core/types'
 import { downloadFile } from '../download'
-import { blockOf, coveredDays, canRestoreDeskShifts, sharedMeeting, coverageGaps, removeSavedSchedule, restoreDeskShifts, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
+import { blockOf, coveredDays, canRestoreDeskShifts, sharedMeeting, coverageGaps, removeSavedSchedule, restoreDeskShifts, savedRows, shiftHours, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
 import type { Route } from '../routes'
 import { scheduleFileName, shiftListCsv, weekGridCsv } from '../scheduleCsv'
 import { colorSlots } from '../people'
@@ -65,7 +65,7 @@ export function SchedulePanel({ project, update, navigate }: SchedulePanelProps)
       )}
       <Card
         title="Weekly schedule"
-        description={`Saved ${savedOn(saved.savedAt)} · ${saved.edited ? 'desk shifts edited by hand' : `score ${score(saved.score)}`}. The same every week.`}
+        description={`Saved ${savedOn(saved.savedAt)} · ${saved.edited ? 'desk shifts edited by hand' : `score ${score(saved.score)}`} · ${shiftHours(saved.shifts)}h at the desk, ${shiftHours(saved.offDesk)}h off desk. The same every week.`}
         actions={
           <Menu
             label="Download the schedule as CSV"

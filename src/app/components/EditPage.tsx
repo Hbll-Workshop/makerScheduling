@@ -240,7 +240,12 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
               />
             </div>
             <div className="stack-sm">
-              <h4 className="section-label">Who's on</h4>
+              <div className="who-head">
+                <h4 className="section-label">Who's on</h4>
+                <span className="who-totals">
+                  {shiftHours(saved.shifts)}h at the desk · <strong>{used}h off desk</strong> this week
+                </span>
+              </div>
               <WhoIsOn project={project} update={update} saved={saved} team={team} hours={shown} staffed={staffed} chosen={row.employeeId} onChoose={setChosen} />
             </div>
           </div>
