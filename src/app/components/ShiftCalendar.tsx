@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
 import { DAYS_PER_WEEK } from '../../core/types'
 import { personClass } from '../people'
-import { blockClasses, blockKind, type ShiftTableBlock, type ShiftTableRow } from './ShiftTable'
+import { blockClasses, blockKind, meetingLabel, type ShiftTableBlock, type ShiftTableRow, type TeamMeeting } from './ShiftTable'
 
 /** The hours the calendar spans: `hours` if given, widened to take in every shift. */
 function axisRange(rows: ShiftTableRow[], hours?: { from: number; to: number }): { from: number; to: number } {
@@ -62,13 +62,14 @@ interface ShiftCalendarProps {
   rows: ShiftTableRow[]
   /** Hours to show; defaults to the span of the shifts themselves. */
   hours?: { from: number; to: number }
+  meeting?: TeamMeeting
 }
 
 /**
  * A week calendar: days across, hours down, each shift a card in its person's colour. Overlapping
  * shifts share the column side by side, and busier days get wider columns.
  */
-export function ShiftCalendar({ dayLabels, rows, hours }: ShiftCalendarProps) {
+export function ShiftCalendar({ dayLabels, rows, hours, meeting }: ShiftCalendarProps) {
   const { from, to } = axisRange(rows, hours)
   const span = to - from
   const tickEvery = span > 14 ? 2 : 1
@@ -90,6 +91,7 @@ export function ShiftCalendar({ dayLabels, rows, hours }: ShiftCalendarProps) {
             <span className="legend-note">{row.hours}h</span>
           </span>
         ))}
+        {meeting && meeting.blocks.length > 0 && <MeetingLegend meeting={meeting} dayLabels={dayLabels} />}
       </div>
       <div className="schedule-scroll">
         <div className="calendar" style={{ '--hours': span, gridTemplateColumns: `3.6rem ${columns}` } as CSSProperties}>
@@ -113,9 +115,30 @@ export function ShiftCalendar({ dayLabels, rows, hours }: ShiftCalendarProps) {
           </div>
 
           {days.map((placed, day) => {
+            // Clipped to the hours shown: the meeting never widens the calendar.
+            const meetings = (meeting?.blocks ?? [])
+              .filter((b) => b.day === day)
+              .map((b) => ({ start: Math.max(b.startHour, from), end: Math.min(b.endHour, to), range: fmtHourRange(b.startHour, b.endHour) }))
+              .filter((b) => b.start < b.end)
             return (
               <div key={day} className="calendar-col">
-                {placed.length === 0 && <span className="calendar-empty">No shifts</span>}
+                {placed.length === 0 && meetings.length === 0 && <span className="calendar-empty">No shifts</span>}
+                {meetings.map((b) => (
+                  <div
+                    key={`meeting-${b.start}`}
+                    className="calendar-meeting"
+                    style={{
+                      top: `calc(var(--hour-h) * ${b.start - from} + 2px)`,
+                      height: `calc(var(--hour-h) * ${b.end - b.start} - 4px)`,
+                    }}
+                    title={`${meetingLabel(meeting!)}, ${dayLabels[day]} ${b.range}. The desk is closed.`}
+                  >
+                    <div className="calendar-shift-body">
+                      <span className="calendar-shift-name">Team meeting</span>
+                      <span className="calendar-shift-time">{b.range}</span>
+                    </div>
+                  </div>
+                ))}
                 {placed.map(({ row, block, lane, lanes }) => {
                   const range = fmtHourRange(block.startHour, block.endHour)
                   const notes = [
@@ -149,5 +172,16 @@ export function ShiftCalendar({ dayLabels, rows, hours }: ShiftCalendarProps) {
         </div>
       </div>
     </div>
+  )
+}
+
+/** The meeting in the legend, with when it is: it may fall outside the hours drawn. */
+export function MeetingLegend({ meeting, dayLabels }: { meeting: TeamMeeting; dayLabels: readonly string[] }) {
+  const when = meeting.blocks.map((b) => `${dayLabels[b.day]} ${fmtHourRange(b.startHour, b.endHour)}`).join(', ')
+  return (
+    <span className="legend-item">
+      <span className="swatch od-meeting" /> {meetingLabel(meeting)}
+      <span className="legend-note">{when}</span>
+    </span>
   )
 }

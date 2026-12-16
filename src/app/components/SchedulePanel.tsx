@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { fmtHourRange } from '../../core/config'
 import { DAY_NAMES } from '../../core/types'
 import { downloadFile } from '../download'
-import { blockOf, canRestoreDeskShifts, coverageGaps, removeSavedSchedule, restoreDeskShifts, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
+import { blockOf, canRestoreDeskShifts, sharedMeeting, coverageGaps, removeSavedSchedule, restoreDeskShifts, savedRows, type Project, type ProjectUpdate, type SavedSchedule } from '../project'
 import type { Route } from '../routes'
 import { scheduleFileName, shiftListCsv, weekGridCsv } from '../scheduleCsv'
 import { colorSlots } from '../people'
@@ -123,12 +123,9 @@ function SavedShifts({ project, saved }: { project: Project; saved: SavedSchedul
         hours: row.hours,
         target: row.targetWeeklyHours,
         slot: slots[i],
-        blocks: [
-          ...row.shifts.map(blockOf),
-          ...row.offDesk.map((s) => ({ ...blockOf(s), offDesk: true })),
-          ...row.meeting.map((s) => ({ ...blockOf(s), meeting: true })),
-        ],
+        blocks: [...row.shifts.map(blockOf), ...row.offDesk.map((s) => ({ ...blockOf(s), offDesk: true }))],
       }))}
+      meeting={sharedMeeting(project, saved.team.map((m) => ({ id: m.employeeId, name: m.employeeName })))}
     />
   )
 }

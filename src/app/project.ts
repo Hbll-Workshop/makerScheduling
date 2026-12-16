@@ -254,6 +254,20 @@ export function paintMeeting(project: Project, slots: Iterable<number>, on: bool
   return { ...project, meetingSlots: [...next].sort((a, b) => a - b) }
 }
 
+/**
+ * The meeting for drawing once for everyone: its blocks, and who of `people` skips it. `undefined`
+ * when there's no meeting.
+ */
+export function sharedMeeting(
+  project: Pick<Project, 'meetingSlots' | 'employees'>,
+  people: readonly { id: string; name: string }[],
+): { blocks: ShiftBlock[]; absent: string[] } | undefined {
+  if (project.meetingSlots.length === 0) return undefined
+  const blocks = meetingShifts(project, { employeeId: '', employeeName: '', targetWeeklyHours: 0 }).map(blockOf)
+  const absent = people.filter((p) => meetingHoursFor(project, p.id) === 0).map((p) => p.name)
+  return { blocks, absent }
+}
+
 /** The meeting as `'Tue 2pm–3pm'` runs, one per unbroken stretch each day; empty for none. */
 export function meetingText(meetingSlots: readonly number[]): string {
   return meetingShifts({ meetingSlots: [...meetingSlots] }, { employeeId: '', employeeName: '', targetWeeklyHours: 0 })
