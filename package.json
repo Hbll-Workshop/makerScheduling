@@ -8,6 +8,7 @@
   "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
+    "dev:sync": "npm run build && wrangler d1 migrations apply schedule-maker --local && wrangler pages dev --binding ACCESS_DISABLED=true",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -16,7 +17,8 @@
     "solve": "tsx src/cli.ts",
     "app": "npm run build && electron .",
     "dist:win": "npm run build && electron-builder --win --x64",
-    "deploy": "npm run build && wrangler pages deploy dist --project-name schedule-maker --branch main"
+    "deploy": "npm run build && wrangler pages deploy dist --project-name schedule-maker --branch main",
+    "db:migrate": "wrangler d1 migrations apply schedule-maker --remote"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

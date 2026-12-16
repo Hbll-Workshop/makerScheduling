@@ -5,6 +5,8 @@ interface ConfirmDialogProps {
   title: ReactNode
   children?: ReactNode
   confirmLabel: string
+  /** Defaults to Cancel. Escape and a click outside also choose this. */
+  cancelLabel?: string
   /** For actions that destroy something: the confirm button turns red. */
   danger?: boolean
   onConfirm: () => void
@@ -12,7 +14,7 @@ interface ConfirmDialogProps {
 }
 
 /** A modal on the native `<dialog>`, which brings focus trapping and Escape with it. */
-export function ConfirmDialog({ open, title, children, confirmLabel, danger = false, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel = 'Cancel', danger = false, onConfirm, onCancel }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -40,7 +42,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, danger = fa
         {children}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn" onClick={onCancel}>{cancelLabel}</button>
         <button type="button" className={`btn ${danger ? 'btn--danger-solid' : 'btn--primary'}`} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </dialog>

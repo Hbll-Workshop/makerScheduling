@@ -129,8 +129,44 @@ Cloudflare dashboard:
    public IPs never change.
 5. Open the site in a private window and check it asks you to sign in.
 
-Each browser keeps its own autosave (`localStorage`), so two computers using the hosted site
-don't share data. Move a project across with **Save backup file** / **Open backup file**.
+## Syncing between computers
+
+On the hosted site, projects are shared: every computer that gets past Cloudflare Access sees the
+same project list, and edits reach the other computers when they open the site or come back to its
+tab (and every minute while it's open). Each browser still autosaves to `localStorage` first, so
+the app keeps working offline and catches up once it's back. The sidebar says **Synced**,
+**Syncing…**, **Offline · saved here**, **Signed out · reload** (the Access session expired) or
+**Not syncing** (hover for the server's error).
+
+How it works: `functions/api/[[path]].ts` is a Cloudflare Pages Function serving `/api/projects`
+(logic in `src/server/api.ts`), backed by a D1 database (`migrations/`). Every save names the
+version it started from. If another computer saved in between, the server refuses the save, and
+the app asks whether to **Use the other version** or **Keep mine as a copy**. Nothing is
+overwritten without a choice. Deleting a project deletes it on every computer. The Function also
+checks each request's Cloudflare Access token, so the data stays private even if the Access
+application is misconfigured.
+
+The desktop app and `npm run dev` have no server, so they keep projects in that browser only
+(the sidebar just says **Saved**). Use **Save backup file** / **Open backup file** to move a
+project between them and the hosted site.
+
+**One-time setup** (from the machine that deploys; `wrangler.toml` must be filled in before the
+next deploy, or the deploy fails):
+
+1. `npx wrangler d1 create schedule-maker`, then paste the `database_id` it prints into
+   `wrangler.toml`.
+2. `npm run db:migrate` to create the table.
+3. In **Zero Trust → Access → Applications**, open the app and copy its **Application Audience
+   (AUD) Tag** into `ACCESS_AUD` in `wrangler.toml`. Put your team domain (**Settings → Custom
+   Pages**, e.g. `myteam.cloudflareaccess.com`) into `ACCESS_TEAM_DOMAIN`.
+4. If deploying from GitHub Actions, edit the `CLOUDFLARE_API_TOKEN` token to also allow
+   **Account → D1 → Edit**.
+5. Commit and deploy. Each browser uploads the projects it already has on its first sync. A
+   brand-new browser opens straight onto the shared projects instead of the example.
+
+**Trying it locally:** `npm run dev:sync` builds the app and serves it with the Function and a
+local D1 database at http://localhost:8788, with the Access check turned off. Opening it at
+`localhost` and at `127.0.0.1` gives two separate "computers".
 
 ## Editing the schedule
 

@@ -17,6 +17,8 @@ import { downloadFile } from './app/download'
 import {
   loadLibrary,
   loadLibraryProject,
+  projectKey,
+  recentFirst,
   removeLibraryProject,
   saveIndex,
   saveLibraryProject,
@@ -40,6 +42,7 @@ import { stepOf, stepRoute, useRoute } from './app/routes'
 import { STEPS, stepStates, type StepId } from './app/steps'
 import { useTheme } from './app/theme'
 import { useSolver, type SolvedRun } from './app/useSolver'
+import { useSync } from './app/useSync'
 import { useUndoable } from './app/useUndoable'
 import { parseScenario, serializeScenario, type ScenarioJson } from './core/io'
 import mediumShop from './fixtures/medium-shop.json'
@@ -93,6 +96,27 @@ export function App() {
   const activeId = library.activeId
   /** The project as it was opened; saving it unchanged doesn't count as an edit. */
   const opened = useRef<Project>(initial.project)
+  const latest = useRef({ activeId, project })
+  latest.current = { activeId, project }
+
+  const sync = useSync({
+    storage,
+    library,
+    setLibrary,
+    flushActive: () => persist(latest.current.activeId, latest.current.project),
+    replaceActive: (next) => {
+      latest.current = { ...latest.current, project: next }
+      opened.current = next
+      history.reset(next)
+    },
+    openProject: (id, next) => openProject(id, next, false),
+    activeRemoved: (remaining) => openNewest(remaining),
+    freshId: initial.fresh ? initial.library.activeId : null,
+  })
+  const { markEdited, markUntouched } = sync
+  useEffect(() => {
+    if (initial.fresh) markUntouched(initial.library.activeId)
+  }, [initial, markUntouched])
 
   const [route, navigate] = useRoute()
   const [theme, toggleTheme] = useTheme(storage())
@@ -108,10 +132,16 @@ export function App() {
   const freshResults = solver.result !== null && solveKey(solver.result.project) === solveKey(project)
   const states = stepStates(project, freshResults, problems)
 
-  const persist = useCallback((id: string, p: Project) => {
-    setSaveFailed(!saveLibraryProject(storage(), id, p))
-    if (p !== opened.current) setLibrary((lib) => touchEntry(lib, id, p.name))
-  }, [])
+  const persist = useCallback(
+    (id: string, p: Project) => {
+      const before = storage()?.getItem(projectKey(id))
+      setSaveFailed(!saveLibraryProject(storage(), id, p))
+      if (p === opened.current) return
+      setLibrary((lib) => touchEntry(lib, id, p.name))
+      if (before !== JSON.stringify(p)) markEdited(id)
+    },
+    [markEdited],
+  )
 
   useEffect(() => {
     const timer = window.setTimeout(() => persist(activeId, project), 300)
@@ -141,6 +171,8 @@ export function App() {
   /** Makes `next` the open project. `keepCurrent` saves the outgoing one first (skipped when it was just deleted). */
   const openProject = (id: string, next: Project, keepCurrent: boolean) => {
     if (keepCurrent) persist(activeId, project)
+    // Before the next render, a sync must already save the new project, not the one left behind.
+    latest.current = { activeId: id, project: next }
     opened.current = next
     history.reset(next)
     setLibrary((lib) => ({ ...lib, activeId: id }))
@@ -154,6 +186,7 @@ export function App() {
     const id = newId()
     const next = { ...base, name: uniqueName(base.name, library.entries.filter((e) => e.id !== deleting?.id)) }
     saveLibraryProject(storage(), id, next)
+    markEdited(id)
     setLibrary((lib) => touchEntry(lib, id, next.name))
     openProject(id, next, keepCurrent)
   }
@@ -170,10 +203,14 @@ export function App() {
     setDeleting(null)
     removeLibraryProject(storage(), gone.id)
     setLibrary((lib) => ({ ...lib, entries: lib.entries.filter((e) => e.id !== gone.id) }))
-    if (gone.id !== activeId) return
-    // Open the most recent project that still loads, or start a blank one if none is left.
-    const rest = library.entries.filter((e) => e.id !== gone.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    for (const entry of rest) {
+    if (gone.id === activeId) openNewest(library.entries.filter((e) => e.id !== gone.id))
+    // After switching away, so the sync this starts doesn't save the deleted project back.
+    sync.markDeleted(gone.id)
+  }
+
+  /** Opens the most recent of `entries` that still loads, or starts a blank project if none does. */
+  const openNewest = (entries: readonly LibraryEntry[]) => {
+    for (const entry of recentFirst(entries)) {
       const next = loadLibraryProject(storage(), entry.id)
       if (next) return openProject(entry.id, next, false)
     }
@@ -238,9 +275,32 @@ export function App() {
               <span className="pill pill--warning" title="This browser isn't saving changes (storage is blocked). Save a backup file to keep your work.">
                 <Icon name="alert" size={12} /> Not saving · save a backup
               </span>
-            ) : (
+            ) : sync.status === 'local' ? (
               <span className="save-status save-status--ok" title="Changes are saved in this browser automatically">
                 <Icon name="check" size={12} /> Saved
+              </span>
+            ) : sync.status === 'synced' ? (
+              <span className="save-status save-status--ok" title="Saved here and shared: other computers get changes when they open or return to the site">
+                <Icon name="check" size={12} /> Synced
+              </span>
+            ) : sync.status === 'syncing' ? (
+              <span className="save-status" title="Sending changes so other computers get them">Syncing…</span>
+            ) : sync.status === 'offline' ? (
+              <span className="save-status" title="Can't reach the server. Changes are saved in this browser and will be shared once it's back.">
+                <Icon name="alert" size={12} /> Offline · saved here
+              </span>
+            ) : sync.status === 'signedOut' ? (
+              <button
+                type="button"
+                className="pill pill--warning"
+                title="Your sign-in has expired, so changes aren't being shared. They're saved in this browser; reload to sign in again."
+                onClick={() => window.location.reload()}
+              >
+                <Icon name="alert" size={12} /> Signed out · reload
+              </button>
+            ) : (
+              <span className="pill pill--warning" title={`Changes are saved in this browser but couldn't be shared: ${sync.errorMessage}`}>
+                <Icon name="alert" size={12} /> Not syncing
               </span>
             )}
             <span className="spacer" />
@@ -322,7 +382,7 @@ export function App() {
                 }
               >
                 <p className="hint">
-                  Walk through the five steps in the sidebar to see how it works. Everything saves in this browser as you go.
+                  Walk through the five steps in the sidebar to see how it works. Everything saves as you go.
                 </p>
               </Callout>
             )}
@@ -366,8 +426,30 @@ export function App() {
         onCancel={() => setDeleting(null)}
       >
         <p className="hint">
-          This removes the project and its saved schedule from this browser. It can't be undone, so save a backup file
-          first if you might want it back.
+          {sync.status === 'local'
+            ? 'This removes the project and its saved schedule from this browser.'
+            : 'This removes the project and its saved schedule from every computer that uses this site.'}{' '}
+          It can't be undone, so save a backup file first if you might want it back.
+        </p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={sync.conflict !== null}
+        title={
+          sync.conflict?.theirs && !sync.conflict.theirs.deleted
+            ? `“${sync.conflict.mine.name || 'Untitled'}” was changed on another computer`
+            : `“${sync.conflict?.mine.name || 'Untitled'}” was deleted on another computer`
+        }
+        confirmLabel={sync.conflict?.theirs && !sync.conflict.theirs.deleted ? 'Use the other version' : 'Delete it here too'}
+        cancelLabel="Keep mine as a copy"
+        onConfirm={() => sync.resolveConflict('theirs')}
+        onCancel={() => sync.resolveConflict('copy')}
+      >
+        <p className="hint">
+          {sync.conflict?.theirs && !sync.conflict.theirs.deleted ? 'It was saved there' : 'That happened'}
+          {sync.conflict?.theirs?.updatedBy ? ` by ${sync.conflict.theirs.updatedBy}` : ''}
+          {sync.conflict?.theirs ? ` on ${new Date(sync.conflict.theirs.updatedAt).toLocaleString()}` : ''}, while this computer
+          also had changes that hadn't been shared yet. Keeping yours as a copy loses nothing: both versions stay in the project list.
         </p>
       </ConfirmDialog>
     </>

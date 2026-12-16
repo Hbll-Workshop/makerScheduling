@@ -1,0 +1,19 @@
+# Cloudflare Pages settings for the hosted site. `npm run deploy` reads this file; settings here
+# replace the same settings in the Cloudflare dashboard.
+name = "schedule-maker"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+# Shared projects (see "Syncing between computers" in README.md).
+# Create the database once with `npx wrangler d1 create schedule-maker` and paste its id below.
+[[d1_databases]]
+binding = "DB"
+database_name = "schedule-maker"
+database_id = "PASTE-DATABASE-ID-HERE"
+migrations_dir = "migrations"
+
+# The API checks every request's Cloudflare Access token, so the projects stay private even if the
+# Access application is ever misconfigured. Both values are on the Access application's page.
+[vars]
+ACCESS_TEAM_DOMAIN = "PASTE-TEAM-NAME.cloudflareaccess.com"
+ACCESS_AUD = "PASTE-APPLICATION-AUDIENCE-AUD-TAG"
