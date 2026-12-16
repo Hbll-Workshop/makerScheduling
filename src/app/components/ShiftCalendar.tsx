@@ -4,6 +4,9 @@ import { DAYS_PER_WEEK } from '../../core/types'
 import { personClass } from '../people'
 import { blockClasses, blockKind, meetingLabel, type ShiftTableBlock, type ShiftTableRow, type TeamMeeting } from './ShiftTable'
 
+/** Every day of the week, the default for the days drawn. */
+export const ALL_DAYS = Array.from({ length: DAYS_PER_WEEK }, (_, day) => day)
+
 /** The hours the calendar spans: `hours` if given, widened to take in every shift. */
 function axisRange(rows: ShiftTableRow[], hours?: { from: number; to: number }): { from: number; to: number } {
   let from = hours?.from ?? Infinity
@@ -63,20 +66,22 @@ interface ShiftCalendarProps {
   /** Hours to show; defaults to the span of the shifts themselves. */
   hours?: { from: number; to: number }
   meeting?: TeamMeeting
+  /** Which days to draw (0 = Monday); defaults to the whole week. */
+  days?: readonly number[]
 }
 
 /**
  * A week calendar: days across, hours down, each shift a card in its person's colour. Overlapping
  * shifts share the column side by side, and busier days get wider columns.
  */
-export function ShiftCalendar({ dayLabels, rows, hours, meeting }: ShiftCalendarProps) {
+export function ShiftCalendar({ dayLabels, rows, hours, meeting, days: shownDays = ALL_DAYS }: ShiftCalendarProps) {
   const { from, to } = axisRange(rows, hours)
   const span = to - from
   const tickEvery = span > 14 ? 2 : 1
-  const days = Array.from({ length: DAYS_PER_WEEK }, (_, day) => placeDay(rows, day))
+  const days = shownDays.map((day) => ({ day, placed: placeDay(rows, day) }))
   // Busier days get wider columns, so side-by-side shifts keep room for a name.
   const columns = days
-    .map((placed) => {
+    .map(({ placed }) => {
       const lanes = Math.max(2, ...placed.map((p) => p.lanes))
       return `minmax(${lanes * 2}rem, ${lanes}fr)`
     })
@@ -96,7 +101,8 @@ export function ShiftCalendar({ dayLabels, rows, hours, meeting }: ShiftCalendar
       <div className="schedule-scroll">
         <div className="calendar" style={{ '--hours': span, gridTemplateColumns: `3.6rem ${columns}` } as CSSProperties}>
           <div className="calendar-corner" aria-hidden="true" />
-          {dayLabels.map((label) => {
+          {days.map(({ day }) => {
+            const label = dayLabels[day]
             const [name, date] = label.split(' ')
             return (
               <div key={label} className="calendar-dayhead">
@@ -114,7 +120,7 @@ export function ShiftCalendar({ dayLabels, rows, hours, meeting }: ShiftCalendar
               ))}
           </div>
 
-          {days.map((placed, day) => {
+          {days.map(({ day, placed }) => {
             // Clipped to the hours shown: the meeting never widens the calendar.
             const meetings = (meeting?.blocks ?? [])
               .filter((b) => b.day === day)

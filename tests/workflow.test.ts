@@ -8,6 +8,7 @@ import {
   normaliseProject,
   openSlots,
   paintCoverage,
+  coveredDays,
   projectFromScenario,
   projectToProblem,
   removeSavedSchedule,
@@ -244,6 +245,15 @@ describe('coverage sets opening hours', () => {
     expect(p.operatingHours[2]).toEqual({ startHour: 8, endHour: 15 })
     p = paintCoverage(p, Array.from({ length: 24 }, (_, h) => slotIndex(2, h)), 0)
     expect(p.operatingHours[2]).toBeNull()
+  })
+
+  it('lists only the days needing someone at some hour, for the schedule calendar', () => {
+    let p = cafe()
+    expect(coveredDays(p)).toEqual([0, 1])
+    p = paintCoverage(p, [slotIndex(4, 10)], 1)
+    expect(coveredDays(p)).toEqual([0, 1, 4])
+    p = paintCoverage(p, Array.from({ length: 24 }, (_, h) => slotIndex(0, h)), 0)
+    expect(coveredDays(p)).toEqual([1, 4])
   })
 })
 

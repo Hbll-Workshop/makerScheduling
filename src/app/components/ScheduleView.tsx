@@ -1,7 +1,7 @@
 import { fmtHour } from '../../core/config'
 import { catalogEntry } from '../../core/rules/catalog'
 import { Availability, DAY_NAMES, WEEK_HOURS, slotIndex, type Schedule, type ShiftBlock } from '../../core/types'
-import { deskNeed, isOpen, meetingSlotsFor, sharedMeeting, visibleHours, workingEmployees, type Project } from '../project'
+import { coveredDays, deskNeed, isOpen, meetingSlotsFor, sharedMeeting, visibleHours, workingEmployees, type Project } from '../project'
 import { colorSlots } from '../people'
 import { ScheduleShifts } from './ScheduleShifts'
 import { WeekGrid } from './WeekGrid'
@@ -51,6 +51,7 @@ export function ScheduleView({ schedule, project }: { schedule: Schedule; projec
           blocks: schedule.blocks[e].map((b) => ({ ...b, notPreferred: touchesNotPreferred(b, employee.availability) })),
         }))}
         meeting={sharedMeeting(project, working)}
+        days={coveredDays(project)}
       />
       <p className="hint">Dashed shifts include hours the employee marked not preferred.</p>
 

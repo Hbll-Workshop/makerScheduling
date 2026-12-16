@@ -395,6 +395,13 @@ export function isOpen(project: Project, day: number, hour: number): boolean {
   return win !== null && hour >= win.startHour && hour < win.endHour
 }
 
+/** Weekdays (0 = Monday) where Coverage asks for someone at some hour. */
+export function coveredDays(project: Pick<Project, 'minCoverage'>): number[] {
+  return Array.from({ length: DAYS_PER_WEEK }, (_, day) => day).filter((day) =>
+    project.minCoverage.slice(day * HOURS_PER_DAY, (day + 1) * HOURS_PER_DAY).some((n) => n > 0),
+  )
+}
+
 /**
  * Hours worth showing in a week grid: from the earliest opening to the latest closing across
  * the week. Rendering all 24 rows would bury a 9-to-5 shop in empty night hours.

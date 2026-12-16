@@ -1,8 +1,7 @@
 import type { CSSProperties } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
-import { DAYS_PER_WEEK } from '../../core/types'
 import { personClass } from '../people'
-import { MeetingLegend } from './ShiftCalendar'
+import { ALL_DAYS, MeetingLegend } from './ShiftCalendar'
 import { blockClasses, blockKind, meetingLabel, type ShiftTableRow, type TeamMeeting } from './ShiftTable'
 
 /** The hours the axis spans: `hours` if given, widened to take in every shift. */
@@ -24,13 +23,15 @@ interface ShiftTimelineProps {
   /** Hours to show; defaults to the span of the shifts themselves. */
   hours?: { from: number; to: number }
   meeting?: TeamMeeting
+  /** Which days to draw (0 = Monday); defaults to the whole week. */
+  days?: readonly number[]
 }
 
 /**
  * Days down the side, hours across the top, one bar per shift in its person's colour, so who is
  * on at any hour reads straight down from the axis. A day only has lanes for the people working it.
  */
-export function ShiftTimeline({ dayLabels, rows, hours, meeting }: ShiftTimelineProps) {
+export function ShiftTimeline({ dayLabels, rows, hours, meeting, days = ALL_DAYS }: ShiftTimelineProps) {
   const { from, to } = axisRange(rows, hours)
   const span = to - from
   const tickEvery = span > 14 ? 2 : 1
@@ -61,7 +62,7 @@ export function ShiftTimeline({ dayLabels, rows, hours, meeting }: ShiftTimeline
                 ))}
             </div>
           </div>
-          {Array.from({ length: DAYS_PER_WEEK }, (_, day) => {
+          {days.map((day) => {
             const lanes = rows
               .map((row) => ({ row, blocks: row.blocks.filter((b) => b.day === day) }))
               .filter((lane) => lane.blocks.length > 0)
