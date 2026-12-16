@@ -9,6 +9,7 @@ import {
   clearOffDesk,
   clearPersonOffDesk,
   coverageGaps,
+  coveredDays,
   deskHeadcount,
   deskNeed,
   deskPaintBlock,
@@ -130,6 +131,14 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
   }
 
   // Opening hours, widened only to show off-desk hours entered outside them, so they can be erased.
+  // Days needing coverage, plus any day someone still works or meets on, so nothing goes out of reach.
+  const days = (() => {
+    const busy = new Set([...saved.shifts, ...saved.offDesk].map((s) => s.day))
+    for (const slot of project.meetingSlots) busy.add(Math.floor(slot / HOURS_PER_DAY))
+    const covered = coveredDays(project)
+    return Array.from({ length: DAYS_PER_WEEK }, (_, day) => day).filter((day) => covered.includes(day) || busy.has(day))
+  })()
+
   const shown = (() => {
     let { from, to } = visibleHours(project)
     for (let day = 0; day < DAYS_PER_WEEK; day++) {
@@ -207,6 +216,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
               <WeekGrid
                 label={`${row.employeeName}'s week`}
                 hours={shown}
+                days={days}
                 onPaint={paint}
                 describe={(slot, day, hour) => {
                   const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
@@ -246,7 +256,7 @@ export function EditPage({ project, update, navigate }: EditPageProps) {
                   {shiftHours(saved.shifts)}h at the desk · <strong>{used}h off desk</strong> this week
                 </span>
               </div>
-              <WhoIsOn project={project} update={update} saved={saved} team={team} hours={shown} staffed={staffed} chosen={row.employeeId} onChoose={setChosen} />
+              <WhoIsOn project={project} update={update} saved={saved} team={team} hours={shown} days={days} staffed={staffed} chosen={row.employeeId} onChoose={setChosen} />
             </div>
           </div>
 
@@ -544,6 +554,7 @@ interface WhoIsOnProps {
   saved: SavedSchedule
   team: TeamMember[]
   hours: { from: number; to: number }
+  days: readonly number[]
   staffed: number[]
   chosen: string
   onChoose: (employeeId: string) => void
@@ -564,7 +575,7 @@ interface Dragged {
  * lists who is at the desk (solid) and who is off desk (outlined). Click someone to edit their week;
  * drag someone onto a person of the other kind in the same hour to swap who is at the desk then.
  */
-function WhoIsOn({ project, update, saved, team, hours, staffed, chosen, onChoose }: WhoIsOnProps) {
+function WhoIsOn({ project, update, saved, team, hours, days, staffed, chosen, onChoose }: WhoIsOnProps) {
   const [dragged, setDragged] = useState<Dragged | null>(null)
   const byId = new Map(team.map((m) => [m.id, m]))
   /** The desk person and off-desk person a drop of `dragged` onto `target` would swap, if it's allowed. */
@@ -579,6 +590,7 @@ function WhoIsOn({ project, update, saved, team, hours, staffed, chosen, onChoos
     <WeekGrid
       label="Who's on each hour"
       hours={hours}
+      days={days}
       describe={(slot, day, hour) => {
         const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
         const desk = on(saved.shifts, day, hour)

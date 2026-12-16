@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { fmtHour } from '../../core/config'
 import { DAY_NAMES, DAYS_PER_WEEK, slotIndex } from '../../core/types'
 
@@ -19,7 +19,11 @@ interface WeekGridProps {
   label: string
   /** Column headers; defaults to the bare day names. */
   dayLabels?: readonly string[]
+  /** Which days to show as columns (0 = Monday); defaults to the whole week. */
+  days?: readonly number[]
 }
+
+const ALL_DAYS = Array.from({ length: DAYS_PER_WEEK }, (_, day) => day)
 
 /**
  * A days × hours grid that can be painted by click-dragging.
@@ -28,7 +32,7 @@ interface WeekGridProps {
  * `pointerenter`, because touch input implicitly captures the pointer to the first cell
  * touched — `pointerenter` would never fire on the rest of the stroke.
  */
-export function WeekGrid({ hours, describe, onPaint, label, dayLabels = DAY_NAMES }: WeekGridProps) {
+export function WeekGrid({ hours, describe, onPaint, label, dayLabels = DAY_NAMES, days = ALL_DAYS }: WeekGridProps) {
   const painting = useRef(false)
   const lastSlot = useRef(-1)
 
@@ -68,7 +72,7 @@ export function WeekGrid({ hours, describe, onPaint, label, dayLabels = DAY_NAME
   const rows = []
   for (let hour = hours.from; hour < hours.to; hour++) {
     const cells = []
-    for (let day = 0; day < DAYS_PER_WEEK; day++) {
+    for (const day of days) {
       const slot = slotIndex(day, hour)
       const look = describe(slot, day, hour)
       cells.push(
@@ -101,14 +105,15 @@ export function WeekGrid({ hours, describe, onPaint, label, dayLabels = DAY_NAME
         role="grid"
         aria-label={label}
         className={`week-grid ${onPaint ? 'is-paintable' : ''}`}
+        style={{ '--days': days.length } as CSSProperties}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
       >
         <div role="row" className="week-row week-head">
           <div className="week-hour" />
-          {dayLabels.map((name) => (
-            <div role="columnheader" key={name} className="week-day">
-              {name}
+          {days.map((day) => (
+            <div role="columnheader" key={day} className="week-day">
+              {dayLabels[day]}
             </div>
           ))}
         </div>
