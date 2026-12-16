@@ -164,7 +164,9 @@ whole team at once: each hour lists everyone there by initials in their colour, 
 and outlined off desk, with a red edge where the desk is still short. Hover for full names; click
 someone to edit their week instead. Drag someone off desk onto someone at the desk in the same hour
 (or the other way round) and they swap for that hour: both keep their totals and the desk keeps its
-headcount. Someone unavailable then can't be swapped onto the desk.
+headcount. Someone unavailable then can't be swapped onto the desk. When an hour has more people than fit
+across its cell, the rest sit behind a **+n**: click it (or drag onto it) to open them out, then drag
+or click them like the others.
 
 Any hour left with fewer people at the desk than Coverage asks for is listed below the grid, with
 up to three people who could take it and an **Assign** button. A suggestion is someone on the team

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtHour, fmtHourRange } from '../../core/config'
 import { Availability, DAY_NAMES, DAYS_PER_WEEK, HOURS_PER_DAY, slotIndex } from '../../core/types'
 import { colorSlots, initials, personClass } from '../people'
@@ -560,8 +560,8 @@ interface WhoIsOnProps {
   onChoose: (employeeId: string) => void
 }
 
-/** How many people a cell shows by initials before the rest become "+n". */
-const CHIPS_PER_CELL = 3
+/** Width a chip takes in a cell, gap included, to work out how many fit. */
+const CHIP_WIDTH = 24
 
 /** A chip being dragged: whose, which hour, and whether they're off desk then. */
 interface Dragged {
@@ -577,6 +577,38 @@ interface Dragged {
  */
 function WhoIsOn({ project, update, saved, team, hours, days, staffed, chosen, onChoose }: WhoIsOnProps) {
   const [dragged, setDragged] = useState<Dragged | null>(null)
+  /** The hour whose hidden people are opened out below it, from clicking or dragging onto its "+n". */
+  const [open, setOpen] = useState<number | null>(null)
+  /** How many chips fit across a cell, measured, so wide columns show everyone. */
+  const [fits, setFits] = useState(3)
+  const wrapper = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = wrapper.current
+    if (!el) return
+    const measure = () => {
+      const cell = el.querySelector<HTMLElement>('.who-cell')
+      if (cell) setFits(Math.max(1, Math.floor((cell.clientWidth - 4 + 2) / CHIP_WIDTH)))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [days.length])
+
+  useEffect(() => {
+    if (open === null) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement).closest?.('.who-pop, .who-more')) setOpen(null)
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [open])
+
   const byId = new Map(team.map((m) => [m.id, m]))
   /** The desk person and off-desk person a drop of `dragged` onto `target` would swap, if it's allowed. */
   const swapWith = (target: Dragged) => {
@@ -586,84 +618,112 @@ function WhoIsOn({ project, update, saved, team, hours, days, staffed, chosen, o
   }
   const on = (shifts: readonly SavedShift[], day: number, hour: number) =>
     team.filter((m) => covers(shifts.filter((s) => s.employeeId === m.id), day, hour))
+
+  const chip = (m: TeamMember, off: boolean, slot: number) => {
+    const me = { id: m.id, slot, off }
+    const swap = swapWith(me)
+    const isDragged = dragged?.id === m.id && dragged.slot === slot
+    const classes = [
+      'who-chip',
+      byId.get(m.id)!.person,
+      off && 'is-off',
+      m.id === chosen && 'is-chosen',
+      isDragged && 'is-dragging',
+      swap && 'is-drop-target',
+    ].filter(Boolean)
+    return (
+      // A span, not a button: Firefox won't start a drag from a button.
+      <span
+        key={m.id}
+        role="button"
+        tabIndex={0}
+        draggable
+        className={classes.join(' ')}
+        title={`${m.name}, ${off ? 'off desk' : 'at the desk'}. Click to edit their week; drag onto someone ${off ? 'at the desk' : 'off desk'} this hour to swap.`}
+        onClick={() => onChoose(m.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onChoose(m.id)
+          }
+        }}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', m.name)
+          setDragged(me)
+        }}
+        onDragEnd={() => setDragged(null)}
+        onDragOver={(e) => {
+          if (!swap) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+        }}
+        onDrop={(e) => {
+          if (!swap) return
+          e.preventDefault()
+          setDragged(null)
+          setOpen(null)
+          update((p) => swapDeskAndOffDesk(p, swap.deskId, swap.offId, slot))
+        }}
+      >
+        {m.initials}
+      </span>
+    )
+  }
+
   return (
-    <WeekGrid
-      label="Who's on each hour"
-      hours={hours}
-      days={days}
-      describe={(slot, day, hour) => {
-        const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
-        const desk = on(saved.shifts, day, hour)
-        const off = on(saved.offDesk, day, hour)
-        const names = [
-          desk.length > 0 && `at the desk: ${desk.map((m) => m.name).join(', ')}`,
-          off.length > 0 && `off desk: ${off.map((m) => m.name).join(', ')}`,
-        ].filter(Boolean)
-        const short = deskNeed(project, slot) - staffed[slot]
-        const meeting = project.meetingSlots.includes(slot)
-        const notes = [...names, meeting && 'team meeting, the desk is closed', !meeting && short > 0 && `the desk needs ${short} more`].filter(Boolean)
-        const title = `${at}: ${notes.length > 0 ? notes.join('; ') : 'nobody on'}`
-        const people = [...desk.map((m) => ({ m, off: false })), ...off.map((m) => ({ m, off: true }))]
-        const shown = people.length > CHIPS_PER_CELL ? people.slice(0, CHIPS_PER_CELL - 1) : people
-        const chips =
-          people.length === 0 ? (meeting ? 'Meeting' : undefined) : (
-            <>
-              {shown.map(({ m, off }) => {
-                const me = { id: m.id, slot, off }
-                const swap = swapWith(me)
-                const isDragged = dragged?.id === m.id && dragged.slot === slot
-                const classes = [
-                  'who-chip',
-                  byId.get(m.id)!.person,
-                  off && 'is-off',
-                  m.id === chosen && 'is-chosen',
-                  isDragged && 'is-dragging',
-                  swap && 'is-drop-target',
-                ].filter(Boolean)
-                return (
-                  // A span, not a button: Firefox won't start a drag from a button.
+    <div ref={wrapper}>
+      <WeekGrid
+        label="Who's on each hour"
+        hours={hours}
+        days={days}
+        describe={(slot, day, hour) => {
+          const at = `${DAY_NAMES[day]} ${fmtHour(hour)}`
+          const desk = on(saved.shifts, day, hour)
+          const off = on(saved.offDesk, day, hour)
+          const names = [
+            desk.length > 0 && `at the desk: ${desk.map((m) => m.name).join(', ')}`,
+            off.length > 0 && `off desk: ${off.map((m) => m.name).join(', ')}`,
+          ].filter(Boolean)
+          const short = deskNeed(project, slot) - staffed[slot]
+          const meeting = project.meetingSlots.includes(slot)
+          const notes = [...names, meeting && 'team meeting, the desk is closed', !meeting && short > 0 && `the desk needs ${short} more`].filter(Boolean)
+          const title = `${at}: ${notes.length > 0 ? notes.join('; ') : 'nobody on'}`
+          const people = [...desk.map((m) => ({ m, off: false })), ...off.map((m) => ({ m, off: true }))]
+          // Everyone if they fit; otherwise as many as fit beside a "+n" that opens out the rest.
+          const visible = people.length > fits ? people.slice(0, Math.max(0, fits - 1)) : people
+          const hidden = people.slice(visible.length)
+          const expanded = open === slot && hidden.length > 0
+          const chips =
+            people.length === 0 ? (meeting ? 'Meeting' : undefined) : (
+              <>
+                {visible.map(({ m, off }) => chip(m, off, slot))}
+                {hidden.length > 0 && (
                   <span
-                    key={m.id}
                     role="button"
                     tabIndex={0}
-                    draggable
-                    className={classes.join(' ')}
-                    title={`${m.name}, ${off ? 'off desk' : 'at the desk'}. Click to edit their week; drag onto someone ${off ? 'at the desk' : 'off desk'} this hour to swap.`}
-                    onClick={() => onChoose(m.id)}
+                    className={`who-more${expanded ? ' is-open' : ''}`}
+                    aria-expanded={expanded}
+                    title={`Show ${hidden.map(({ m }) => m.name).join(', ')}`}
+                    onClick={() => setOpen(expanded ? null : slot)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()
-                        onChoose(m.id)
+                        setOpen(expanded ? null : slot)
                       }
                     }}
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = 'move'
-                      e.dataTransfer.setData('text/plain', m.name)
-                      setDragged(me)
-                    }}
-                    onDragEnd={() => setDragged(null)}
-                    onDragOver={(e) => {
-                      if (!swap) return
-                      e.preventDefault()
-                      e.dataTransfer.dropEffect = 'move'
-                    }}
-                    onDrop={(e) => {
-                      if (!swap) return
-                      e.preventDefault()
-                      setDragged(null)
-                      update((p) => swapDeskAndOffDesk(p, swap.deskId, swap.offId, slot))
-                    }}
+                    onDragEnter={() => dragged?.slot === slot && setOpen(slot)}
                   >
-                    {m.initials}
+                    +{hidden.length}
                   </span>
-                )
-              })}
-              {shown.length < people.length && <span className="who-more">+{people.length - shown.length}</span>}
-            </>
-          )
-        const look = meeting ? 'od-meeting' : short > 0 ? 'who-short' : canPaintOffDesk(project, slot) || people.length > 0 ? '' : 'od-closed'
-        return { className: `who-cell ${look}`, text: chips, title }
-      }}
-    />
+                )}
+                {expanded && <div className={`who-pop${hour >= (hours.from + hours.to) / 2 ? ' opens-up' : ''}`}>{hidden.map(({ m, off }) => chip(m, off, slot))}</div>}
+              </>
+            )
+          const look = meeting ? 'od-meeting' : short > 0 ? 'who-short' : canPaintOffDesk(project, slot) || people.length > 0 ? '' : 'od-closed'
+          return { className: `who-cell ${look}${expanded ? ' is-expanded' : ''}`, text: chips, title }
+        }}
+      />
+    </div>
   )
 }
